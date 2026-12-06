@@ -4,10 +4,11 @@ A vector drawing app for flat, clean card art, built for iPad and Apple Pencil. 
 
 ## Put it on your iPad (GitHub Pages)
 
-1. Push this repository to GitHub.
-2. In the repo on github.com: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. Push to `main` (or run the **Deploy card art studio** workflow by hand from the Actions tab). The workflow in `.github/workflows/card-art-studio-pages.yml` builds the app and publishes `card-art-studio/dist/site`.
-4. Open the Pages URL (`https://<you>.github.io/<repo>/`) in Safari on the iPad, tap **Share → Add to Home Screen**. It opens full screen with its own icon and works without a connection.
+Live at **https://millstreamu.github.io/card-art-studio/**
+
+1. In the repo on github.com: **Settings → Pages → Build and deployment → Source: GitHub Actions** (one time).
+2. Push to `main` (or run **Deploy card art studio** by hand from the Actions tab). The workflow in `.github/workflows/pages.yml` runs `build.sh` and publishes `dist/site`, so `dist/` never needs committing.
+3. Open the Pages URL in Safari on the iPad, tap **Share → Add to Home Screen**. It opens full screen with its own icon and works without a connection. After an update, open the app once while online and it picks up the new version.
 
 Pages on a free account needs a public repository. With a private repo, any static host works too (Netlify, Cloudflare Pages): upload the contents of `dist/site`.
 
