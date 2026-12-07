@@ -1,7 +1,4 @@
 <title>Quercus Card Art Studio</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
 <style>
 /* Layout: art-tool shell. Tools rail left, stage centre, colour + layers right, tool options along the bottom.
    Deliberately single-theme: a neutral slate UI so card colours are judged against a quiet ground. */
@@ -140,6 +137,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .layer { display: grid; grid-template-columns: 26px 46px minmax(0, 1fr) 26px; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 9px; background: var(--raised); border: 1px solid transparent; touch-action: manipulation; }
 .layer.on { border-color: var(--ice); background: color-mix(in srgb, var(--ice) 12%, var(--raised)); }
 .layer.clipped { margin-left: 16px; }
+.layer.joined { margin-left: 8px; border-left: 3px solid color-mix(in srgb, var(--gold) 70%, transparent); }
 .layer.hidden-l .lname, .layer.hidden-l .lthumb { opacity: .4; }
 .layer button { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--dim); border-radius: 6px; }
 .layer button svg.i { width: 17px; height: 17px; }
@@ -155,7 +153,14 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .lop input[type=range] { flex: 1; width: auto; }
 
 /* popovers & dialogs */
-.pop { position: absolute; z-index: 40; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.45); min-width: 260px; max-width: calc(100vw - 24px); }
+.pop { position: absolute; z-index: 40; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.45); min-width: 260px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; }
+.pop.fxpop { width: 320px; display: flex; flex-direction: column; gap: 8px; }
+.pop.fxpop h4 { margin-bottom: 2px; }
+.fxhead { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
+.fxhead .lab { font-family: var(--font-label); font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.fxcol { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fxcol > .cur-sw { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--edge); }
+.fxcol .chk { font-size: 12px; padding: 0 8px; height: 30px; gap: 6px; }
 .pop h4 { margin: 0 0 10px; font-family: var(--font-label); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
 .pop .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
 .pop .row > .k { font-size: 13px; color: var(--dim); min-width: 70px; }

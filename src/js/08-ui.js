@@ -16,7 +16,7 @@ function setTool(name) {
   const t = TOOLS[currentTool]; if (t.cancel) t.cancel(); if (currentTool === 'poly') TOOLS.poly.reset();
   if (name === 'picker') prevTool = currentTool; else lastTool = currentTool === 'picker' ? lastTool : currentTool;
   snapMark = null;
-  if (currentTool === 'select' && name !== 'select') { sel.clear(); selXf = null; }
+  if (currentTool === 'select' && name !== 'select') { sel.clear(); selXf = null; pe = null; }
   currentTool = name; $$('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === name));
   buildOptions(); syncSliders(); requestRender(true);
 }
@@ -69,9 +69,9 @@ function buildOptions() {
   } else if (currentTool === 'poly') {
     const s = settings.poly, n = TOOLS.poly.pts.length / 2;
     add(oSeg('Make', [['fill', 'Filled shape'], ['line', 'Line path']], s.mode, (v) => { s.mode = v; TOOLS.poly.update(); re(); }));
-    add(oSeg('Edges', [[false, 'Straight'], [true, 'Curved']], s.curve, (v) => { s.curve = v; TOOLS.poly.update(); re(); }));
+    add(oSeg('Next point', [[false, 'Corner'], [true, 'Curve']], s.curve, (v) => { s.curve = v; TOOLS.poly.update(); re(); }));
     if (n) { add(oBtn('Undo point', 'undo', () => TOOLS.poly.removeLast()), oBtn('Finish', 'check', () => TOOLS.poly.commit(false), 'primary'), oBtn('Cancel', 'close', () => { TOOLS.poly.reset(); re(); })); }
-    add(el('span', { class: 'hint', text: n ? `${n} point${n > 1 ? 's' : ''} · tap the first point to close` : 'Tap to place points · angles snap to 15°' }));
+    add(el('span', { class: 'hint', text: n ? `${n} point${n > 1 ? 's' : ''} · tap a point to switch corner/curve · tap the first point to close` : 'Tap to place points · corners for tips, curves for smooth sides' }));
   } else if (currentTool === 'shape') {
     const s = settings.shape;
     add(oSeg('', [['rect', 'Rectangle', 'rect'], ['rrect', 'Rounded', 'rrect'], ['ellipse', 'Ellipse', 'circle'], ['ngon', 'Polygon', 'ngon'], ['star', 'Star', 'star'], ['gem', 'Gem', 'gem'], ['line', 'Line', 'line']], s.kind, (v) => { s.kind = v; re(); }));
@@ -92,12 +92,19 @@ function buildOptions() {
       add(oChk('Behind lines', s.behind, (v) => { s.behind = v; }));
     } else add(oChk('All layers', s.all, (v) => { s.all = v; }));
     add(el('span', { class: 'hint', text: settings.paint.mode !== 'solid' ? 'Drag to aim the gradient' : 'Drag across several areas to fill them all' }));
+  } else if (currentTool === 'select' && pe) {
+    const k = peKind();
+    add(el('span', { class: 'hint', text: k ? 'Point' : 'Editing points' }));
+    if (k) add(oSeg('', [['n', 'Corner'], ['q', 'Curve'], ...(k === 'c' ? [['c', 'Handle']] : [])], k, (v) => { peSetKind(v); re(); }), oBtn('Delete point', 'trash', peDelete, 'danger'));
+    add(oBtn('Done', 'check', () => { exitPointEdit(); }, 'primary'));
+    add(el('span', { class: 'hint', text: 'Drag a point to move it · tap the outline to add one · tap a selected point again to switch corner/curve' }));
   } else if (currentTool === 'select') {
     const s = settings.select;
     if (sel.size) {
       add(el('span', { class: 'hint', text: sel.size + ' selected' }));
+      if (editTarget()) add(oBtn('Edit points', 'poly', () => { const t = editTarget(); if (t) enterPointEdit(t[0], t[1]); }));
       add(oBtn('Duplicate', 'dup', selActions.dup), oBtn('Repeat', 'repeat', selActions.again), oBtn('Flip', 'flipx', selActions.flipX), oBtn('Flip', 'flipy', selActions.flipY), oBtn('Apply paint', 'paint', selActions.paint), oBtn('Outline', 'outline', selActions.outline), oBtn('Front', 'front', selActions.front), oBtn('Back', 'back', selActions.back), oBtn('To active layer', 'layers', selActions.toLayer), oBtn('Delete', 'trash', selActions.del, 'danger'));
-    } else add(el('span', { class: 'hint', text: 'Tap a shape to select it · drag on empty space to box-select' }));
+    } else add(el('span', { class: 'hint', text: 'Tap a shape to select it · double-tap to edit its points · drag on empty space to box-select' }));
     add(oChk('Keep ratio', s.ratio, (v) => { s.ratio = v; }), oChk('All layers', s.all, (v) => { s.all = v; }));
   } else if (currentTool === 'picker') {
     add(el('span', { class: 'hint', text: 'Tap or drag on the canvas to pick a colour. With the Pencil active, touch and hold with a finger anywhere.' }));
@@ -154,7 +161,7 @@ function holdTap(elm, onTap, onHold) {
 function paintCSS(base = settings.color) {
   const P = settings.paint; if (P.mode === 'solid') return base;
   const f = paintFor(base, { x0: 0, y0: 0, x1: 100, y1: 100 }); const stops = f.s.map(st => `${stopColor(st)} ${st[0] * 100}%`).join(',');
-  return P.mode === 'radial' ? `radial-gradient(circle at ${f.a[0]}% ${f.a[1]}%, ${stops})` : `linear-gradient(${P.angle + 90}deg, ${stops})`;
+  return P.mode === 'radial' ? `radial-gradient(circle at ${f.a[0] * 100}% ${f.a[1] * 100}%, ${stops})` : `linear-gradient(${P.angle + 90}deg, ${stops})`;
 }
 function texCSS(kind, tone, scale = 14) {
   const c = mkCanvas(48, 48), x = c.getContext('2d'); x.fillStyle = '#58606e'; x.fillRect(0, 0, 48, 48);
@@ -218,11 +225,11 @@ function renderLayers() {
   const list = $('#layerList'); list.innerHTML = '';
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const L = doc.layers[i];
-    const row = el('div', { class: 'layer' + (L.id === activeLayerId ? ' on' : '') + (L.clip && i > 0 ? ' clipped' : '') + (L.visible ? '' : ' hidden-l') });
+    const row = el('div', { class: 'layer' + (L.id === activeLayerId ? ' on' : '') + (L.clip && i > 0 ? ' clipped' : '') + (L.join && !L.clip && i > 0 ? ' joined' : '') + (L.visible ? '' : ' hidden-l') });
     const eye = el('button', { title: L.visible ? 'Hide layer' : 'Show layer', html: icon(L.visible ? 'eye' : 'eyeoff') });
     eye.onclick = (e) => { e.stopPropagation(); pushUndo(); L.visible = !L.visible; changed(); };
     let th = thumbMap.get(L.id); if (!th) { th = el('canvas', { class: 'lthumb', width: 92, height: 72 }); thumbMap.set(L.id, th); }
-    const meta = [L.clip && i > 0 ? 'Clipped' : '', L.ref ? 'Reference' : '', L.opacity < 1 ? Math.round(L.opacity * 100) + '%' : ''].filter(Boolean).join(' · ') || (L.items.length + (L.items.length === 1 ? ' shape' : ' shapes'));
+    const meta = [L.clip && i > 0 ? 'Clipped' : '', L.join && !L.clip && i > 0 ? 'Joined' : '', hasFx(L) ? 'Effects' : '', L.ref ? 'Reference' : '', L.opacity < 1 ? Math.round(L.opacity * 100) + '%' : ''].filter(Boolean).join(' · ') || (L.items.length + (L.items.length === 1 ? ' shape' : ' shapes'));
     const nm = el('div', { class: 'lname' }, el('span', { text: L.name }), el('small', { text: meta }));
     let lastTap = 0; nm.addEventListener('pointerup', () => { const now = Date.now(); if (now - lastTap < 380 && L.id === activeLayerId) renameLayer(L, nm); lastTap = now; });
     const lk = el('button', { title: L.locked ? 'Unlock' : 'Lock', html: L.locked ? icon('lock') : '' });
@@ -232,7 +239,7 @@ function renderLayers() {
     list.append(row);
   }
   const A = activeLayer(); $('#layerOp').value = Math.round(A.opacity * 100); $('#layerOpV').textContent = Math.round(A.opacity * 100) + '%';
-  $('#lClip').classList.toggle('on', A.clip); $('#lLock').classList.toggle('on', A.locked);
+  $('#lClip').classList.toggle('on', A.clip); $('#lJoin').classList.toggle('on', !!A.join && !A.clip); $('#lFx').classList.toggle('on', hasFx(A)); $('#lLock').classList.toggle('on', A.locked);
   $('#lLock').innerHTML = icon(A.locked ? 'lock' : 'unlock');
   drawThumbs();
 }
@@ -244,7 +251,7 @@ function renameLayer(L, nm) {
 function drawThumbs() {
   for (const L of doc.layers) {
     const c = thumbMap.get(L.id); if (!c) continue; const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height);
-    const s = Math.min(c.width / doc.w, c.height / doc.h); renderDocTo(x, s, { layers: [{ ...L, visible: true, clip: false, opacity: 1 }], ox: (c.width - doc.w * s) / 2, oy: (c.height - doc.h * s) / 2 });
+    const s = Math.min(c.width / doc.w, c.height / doc.h); renderDocTo(x, s, { layers: [{ ...L, visible: true, clip: false, join: false, opacity: 1 }], ox: (c.width - doc.w * s) / 2, oy: (c.height - doc.h * s) / 2 });
   }
 }
 const refreshThumbs = debounce(drawThumbs, 300);
@@ -259,7 +266,13 @@ $('#lMerge').onclick = layerOp((A, i) => {
   const B = doc.layers[i - 1]; if (B.locked) return toast('The layer below is locked');
   pushUndo(); B.items = [...B.items, ...A.items.map(it => ({ ...it, id: uid(), op: (it.op ?? 1) * A.opacity }))]; doc.layers.splice(i, 1); activeLayerId = B.id; changed(); toast('Merged into ' + B.name);
 });
-$('#lClip').onclick = layerOp((A, i) => { if (i === 0 && !A.clip) return toast('Clipping needs a layer below'); pushUndo(); A.clip = !A.clip; changed(); toast(A.clip ? 'Clipped: paints only inside the layer below' : 'Unclipped'); });
+$('#lClip').onclick = layerOp((A, i) => { if (i === 0 && !A.clip) return toast('Clipping needs a layer below'); pushUndo(); A.clip = !A.clip; if (A.clip) A.join = false; changed(); toast(A.clip ? 'Clipped: paints only inside the layers below it' : 'Unclipped'); });
+// Join: this layer becomes part of the clipping base below, so clipped layers above paint inside both
+$('#lJoin').onclick = layerOp((A, i) => {
+  if (i === 0) return toast('Joining needs a layer below'); pushUndo(); A.join = !A.join; if (A.join) A.clip = false; changed();
+  toast(A.join ? 'Joined: clipped layers above now paint inside this layer and the ones below' : 'Separated from the layer below');
+});
+$('#lFx').onclick = () => openFx();
 $('#lLock').onclick = layerOp((A) => { pushUndo(); A.locked = !A.locked; changed(); });
 // one tap shading setup: clipped layer above, shape-fill tool, auto shadow colours
 $('#lShade').onclick = layerOp((A, i) => {
@@ -278,8 +291,13 @@ function closePops() { $$('.pop').forEach(p => p.remove()); }
 function openPop(anchor, build) {
   const was = $('.pop'); closePops(); if (was && was.dataset.for === anchor.id) return;
   const p = el('div', { class: 'pop', 'data-for': anchor.id }); build(p); document.body.append(p);
-  const r = anchor.getBoundingClientRect(); const w = p.offsetWidth;
-  p.style.top = (r.bottom + 8) + 'px'; p.style.left = clamp(r.right - w, 12, window.innerWidth - w - 12) + 'px';
+  // below the button if it fits, otherwise above; kept on screen as the contents grow
+  const place = () => {
+    const r = anchor.getBoundingClientRect(), w = p.offsetWidth; p.style.maxHeight = (window.innerHeight - 24) + 'px';
+    const h = p.offsetHeight, below = r.bottom + 8 + h <= window.innerHeight - 12;
+    p.style.top = clamp(below ? r.bottom + 8 : r.top - 8 - h, 12, Math.max(12, window.innerHeight - 12 - h)) + 'px'; p.style.left = clamp(r.right - w, 12, window.innerWidth - w - 12) + 'px';
+  };
+  place(); if (window.ResizeObserver) new ResizeObserver(place).observe(p);
   setTimeout(() => document.addEventListener('pointerdown', function off(e) { if (!p.contains(e.target) && !anchor.contains(e.target)) { p.remove(); document.removeEventListener('pointerdown', off, true); } }, true), 0);
 }
 const SYM = [['off', 'Off', 'close'], ['x', 'Mirror', 'flipx'], ['y', 'Flip', 'flipy'], ['xy', 'Quad', 'grid'], ['radial', 'Radial', 'star'], ['kaleido', 'Kaleido', 'gem']];
@@ -314,6 +332,60 @@ $('#btnView').onclick = () => openPop($('#btnView'), (p) => {
   };
   build();
 });
+// ---------- layer effects: blur, glow, drop shadow, texture overlay ----------
+const FX_DEFAULT = { glow: { c: '#ffe7a6', r: 16, o: 0.8 }, shadow: { c: '#000000', x: 6, y: 10, r: 8, o: 0.45 }, tex: { k: 'grain', s: 48, o: 0.25, t: 'dark' } };
+function openFx() {
+  const lid = activeLayer().id, layer = () => doc.layers.find(l => l.id === lid) || activeLayer(); // looked up each time: undo replaces layer objects
+  openPop($('#lFx'), (p) => {
+    p.classList.add('fxpop'); let held = false;
+    const fx = () => layer().fx || {};
+    const set = (patch, live) => {
+      if (!held) { pushUndo(); held = true; }
+      const f = { ...fx(), ...patch }; for (const k in f) if (f[k] == null || (k === 'blur' && !(f[k] > 0))) delete f[k];
+      layer().fx = Object.keys(f).length ? f : null;
+      if (live) requestRender(); else { held = false; changed(); }
+    };
+    const range = (label, min, max, step, val, fmt, on) => {
+      const w = el('label', { class: 'prow' }), v = el('span', { class: 'v', text: fmt(val) }), r = el('input', { type: 'range', min, max, step, value: val });
+      r.oninput = () => { on(+r.value, true); v.textContent = fmt(+r.value); }; r.onchange = () => { on(+r.value, false); };
+      w.append(el('span', { text: label }), r, v); return w;
+    };
+    const colourRow = (key) => {
+      const h = fx()[key], row = el('div', { class: 'fxcol' });
+      row.append(el('span', { class: 'cur-sw', style: `background:${h.c}` }));
+      for (const [lab, c] of [['Current colour', settings.color], ['Outline colour', settings.color2], ['White', '#ffffff'], ['Black', '#000000']]) { const b = el('button', { class: 'chk', html: `<span class="cur-sw" style="width:14px;height:14px;border-radius:4px;background:${c}"></span>${lab}` }); b.onclick = () => { set({ [key]: { ...fx()[key], c } }); build(); }; row.append(b); }
+      return row;
+    };
+    const build = () => {
+      p.innerHTML = ''; const f = fx();
+      p.append(el('h4', { text: 'Layer effects · ' + layer().name }));
+      p.append(range('Blur', 0, 40, 0.5, f.blur || 0, (v) => v ? v + 'px' : 'Off', (v, live) => set({ blur: v }, live)));
+      const sec = (title, key, body) => {
+        const on = !!f[key], head = el('div', { class: 'fxhead' }), t = el('button', { class: 'chk' + (on ? ' on' : ''), html: (on ? icon('check') : '') + '<span>' + title + '</span>' });
+        t.querySelector('svg')?.setAttribute('style', 'width:16px;height:16px');
+        t.onclick = () => { set({ [key]: on ? null : { ...FX_DEFAULT[key] } }); build(); };
+        head.append(t); p.append(head); if (on) body(f[key]);
+      };
+      sec('Glow', 'glow', (g) => {
+        p.append(colourRow('glow'), range('Size', 1, 120, 1, g.r, (v) => v + 'px', (v, live) => set({ glow: { ...fx().glow, r: v } }, live)), range('Strength', 0.05, 1, 0.05, g.o, pct, (v, live) => set({ glow: { ...fx().glow, o: v } }, live)));
+      });
+      sec('Shadow', 'shadow', (g) => {
+        p.append(colourRow('shadow'), range('Across', -80, 80, 1, g.x, (v) => v + 'px', (v, live) => set({ shadow: { ...fx().shadow, x: v } }, live)), range('Down', -80, 80, 1, g.y, (v) => v + 'px', (v, live) => set({ shadow: { ...fx().shadow, y: v } }, live)),
+          range('Softness', 0, 60, 1, g.r, (v) => v + 'px', (v, live) => set({ shadow: { ...fx().shadow, r: v } }, live)), range('Strength', 0.05, 1, 0.05, g.o, pct, (v, live) => set({ shadow: { ...fx().shadow, o: v } }, live)));
+      });
+      p.append(el('div', { class: 'fxhead' }, el('span', { class: 'lab', text: 'Texture over the whole layer' })));
+      const tx = texList(f.tex)[0], row = el('div', { class: 'texrow' });
+      for (const [k, name] of TEXTURES) { const b = el('button', { class: 'texbtn' + ((tx ? tx.k : 'none') === k ? ' on' : ''), title: name, text: k === 'none' ? 'None' : '', style: `background-image:${texCSS(k, tx ? tx.t : 'dark')}` }); b.onclick = () => { set({ tex: k === 'none' ? null : { ...(tx || FX_DEFAULT.tex), k } }); build(); }; row.append(b); }
+      p.append(row);
+      if (tx) {
+        p.append(range('Size', 4, 160, 1, tx.s, (v) => v + 'px', (v, live) => set({ tex: { ...texList(fx().tex)[0], s: v } }, live)), range('Strength', 0.05, 1, 0.05, tx.o, pct, (v, live) => set({ tex: { ...texList(fx().tex)[0], o: v } }, live)));
+        const seg = el('div', { class: 'seg' }); for (const [v, n] of [['dark', 'Dark ink'], ['light', 'Light ink']]) { const b = el('button', { class: tx.t === v ? 'on' : '', text: n }); b.onclick = () => { set({ tex: { ...texList(fx().tex)[0], t: v } }); build(); }; seg.append(b); } p.append(seg);
+      }
+      p.append(el('p', { class: 'note', text: 'Effects apply to everything on this layer. Glow and shadow sit behind it; blur softens its edges, good for haze and painted light.' }));
+    };
+    build();
+  });
+}
 function oChkP(label, val, on) { const b = el('button', { class: 'chk' + (val ? ' on' : ''), text: label }); b.onclick = () => { on(!val); requestRender(true); scheduleSave(); }; return b; }
 function toggleSide() { if (window.matchMedia('(max-width: 760px)').matches) $('#app').classList.toggle('showside'); else $('#app').classList.toggle('noside'); setTimeout(resize, 0); store('noside', $('#app').classList.contains('noside')); }
 $('#btnSide').onclick = toggleSide;

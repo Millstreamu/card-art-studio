@@ -71,9 +71,17 @@ function rdp(pts, eps, closed) { // pts: flat [x,y,...]; returns flat
 }
 function polyArea(p) { let a = 0; const n = p.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) a += p[j * 2] * p[i * 2 + 1] - p[i * 2] * p[j * 2 + 1]; return a / 2; }
 
-// Trace a sub-path {p, c (closed), s (smooth)} onto anything with moveTo/lineTo/quadraticCurveTo/closePath
+// Sub-path {p, c (closed), s (smooth), k?}. k is an optional string with one letter per point:
+//   n  corner: the outline passes through it
+//   q  curve point: pulls the outline like a quadratic control. Between two curve points the outline
+//      passes through their midpoint, so a run of q's makes a smooth curve.
+//   c  cubic handle: two c's between corners make one cubic Bézier segment (as in SVG/Figma paths).
+// Without k, s:true means every point is 'q' and s:false means every point is 'n'.
+function subKinds(s) { const n = s.p.length / 2; return s.k && s.k.length === n ? s.k : (s.s && n >= 3 ? 'q' : 'n').repeat(n); }
+// Trace a sub-path onto anything with moveTo/lineTo/quadraticCurveTo/bezierCurveTo/closePath
 function traceSub(t, s) {
   const p = s.p, n = p.length / 2; if (n < 2) return;
+  if (s.k && s.k.length === n) return traceKinds(t, p, s.k, s.c);
   if (!s.s || n < 3) { t.moveTo(p[0], p[1]); for (let i = 1; i < n; i++) t.lineTo(p[i * 2], p[i * 2 + 1]); if (s.c) t.closePath(); return; }
   if (s.c) {
     let mx = (p[(n - 1) * 2] + p[0]) / 2, my = (p[(n - 1) * 2 + 1] + p[1]) / 2; t.moveTo(mx, my);
@@ -85,12 +93,56 @@ function traceSub(t, s) {
     t.lineTo(p[(n - 1) * 2], p[(n - 1) * 2 + 1]);
   }
 }
+// The walk shared by drawing, hit testing and point editing. Lists each segment of the outline:
+//   {t:'L'|'Q'|'C', c:[control point indices], s:start, e:end}, where start/end are {i} for a real point
+//   or {m:[i,j]} for the implied midpoint between two curve points.
+function subSegments(p, k, closed) {
+  const n = p.length / 2, segs = []; if (n < 2) return segs;
+  let kind, ix, end, cur;
+  if (closed) {
+    const st = k.indexOf('n');
+    if (st < 0) { for (let i = 0; i < n; i++) segs.push({ t: 'Q', c: [i], s: { m: [(i + n - 1) % n, i] }, e: { m: [i, (i + 1) % n] } }); return segs; }
+    kind = (j) => k[(st + j) % n]; ix = (j) => (st + j) % n; end = n; cur = { i: st };
+  } else { kind = (j) => (j === 0 || j === n - 1 ? 'n' : k[j]); ix = (j) => j; end = n - 1; cur = { i: 0 }; }
+  let j = 1;
+  while (j <= end) {
+    const ka = kind(j);
+    if (ka === 'n') { const e = { i: ix(j) }; segs.push({ t: 'L', c: [], s: cur, e }); cur = e; j++; continue; }
+    if (ka === 'c' && j + 1 < end && kind(j + 1) === 'c') { const e = { i: ix(j + 2) }; segs.push({ t: 'C', c: [ix(j), ix(j + 1)], s: cur, e }); cur = e; j += 3; continue; }
+    if (kind(j + 1) === 'n') { const e = { i: ix(j + 1) }; segs.push({ t: 'Q', c: [ix(j)], s: cur, e }); cur = e; j += 2; }
+    else { const e = { m: [ix(j), ix(j + 1)] }; segs.push({ t: 'Q', c: [ix(j)], s: cur, e }); cur = e; j++; }
+  }
+  return segs;
+}
+function segEnd(p, q) { return q.m ? [(p[q.m[0] * 2] + p[q.m[1] * 2]) / 2, (p[q.m[0] * 2 + 1] + p[q.m[1] * 2 + 1]) / 2] : [p[q.i * 2], p[q.i * 2 + 1]]; }
+function traceKinds(t, p, k, closed) {
+  const segs = subSegments(p, k, closed); if (!segs.length) return;
+  const s0 = segEnd(p, segs[0].s); t.moveTo(s0[0], s0[1]);
+  const last = closed ? segs.length - (segs[segs.length - 1].t === 'L' ? 1 : 0) : segs.length; // the closing line comes from closePath
+  for (let i = 0; i < last; i++) {
+    const g = segs[i], e = segEnd(p, g.e), c = g.c;
+    if (g.t === 'L') t.lineTo(e[0], e[1]);
+    else if (g.t === 'Q') t.quadraticCurveTo(p[c[0] * 2], p[c[0] * 2 + 1], e[0], e[1]);
+    else t.bezierCurveTo(p[c[0] * 2], p[c[0] * 2 + 1], p[c[1] * 2], p[c[1] * 2 + 1], e[0], e[1]);
+  }
+  if (closed) t.closePath();
+}
+// Point on a segment at parameter u (0..1)
+function segPoint(p, g, u) {
+  const a = segEnd(p, g.s), e = segEnd(p, g.e), v = 1 - u;
+  if (g.t === 'L') return [a[0] * v + e[0] * u, a[1] * v + e[1] * u];
+  const c0 = [p[g.c[0] * 2], p[g.c[0] * 2 + 1]];
+  if (g.t === 'Q') return [v * v * a[0] + 2 * v * u * c0[0] + u * u * e[0], v * v * a[1] + 2 * v * u * c0[1] + u * u * e[1]];
+  const c1 = [p[g.c[1] * 2], p[g.c[1] * 2 + 1]];
+  return [v * v * v * a[0] + 3 * v * v * u * c0[0] + 3 * v * u * u * c1[0] + u * u * u * e[0], v * v * v * a[1] + 3 * v * v * u * c0[1] + 3 * v * u * u * c1[1] + u * u * u * e[1]];
+}
 // SVG path-data writer with the same interface
 class DWriter {
   constructor() { this.d = []; }
   moveTo(x, y) { this.d.push('M' + r2(x) + ' ' + r2(y)); }
   lineTo(x, y) { this.d.push('L' + r2(x) + ' ' + r2(y)); }
   quadraticCurveTo(a, b, x, y) { this.d.push('Q' + r2(a) + ' ' + r2(b) + ' ' + r2(x) + ' ' + r2(y)); }
+  bezierCurveTo(a, b, c, d, x, y) { this.d.push('C' + [a, b, c, d, x, y].map(r2).join(' ')); }
   closePath() { this.d.push('Z'); }
   circle(x, y, r) { this.d.push(`M${r2(x + r)} ${r2(y)}A${r2(r)} ${r2(r)} 0 1 1 ${r2(x - r)} ${r2(y)}A${r2(r)} ${r2(r)} 0 1 1 ${r2(x + r)} ${r2(y)}Z`); }
   toString() { return this.d.join(''); }
@@ -138,6 +190,27 @@ function encNums(arr, stride, scale = 10) {
   }
   for (const b of bytes) out += B64[b];
   return out;
+}
+const r4 = (v) => Math.round(v * 10000) / 10000;
+function seeded(n) { let s = n; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+
+// ---------- tiny PNG writer (stored, uncompressed deflate): works in browsers and in Node without a canvas ----------
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+// px: one row-major byte array, ch bytes per pixel (2 = grey+alpha, 4 = RGBA)
+function pngDataURL(w, h, px, ch) {
+  const row = w * ch + 1, raw = new Uint8Array(row * h);
+  for (let y = 0; y < h; y++) raw.set(px.subarray(y * w * ch, (y + 1) * w * ch), y * row + 1);
+  const nb = Math.ceil(raw.length / 65535), z = new Uint8Array(2 + raw.length + nb * 5 + 4); let o = 0;
+  z[o++] = 0x78; z[o++] = 0x01;
+  for (let i = 0; i < nb; i++) { const s = i * 65535, len = Math.min(65535, raw.length - s); z[o++] = i === nb - 1 ? 1 : 0; z[o++] = len & 255; z[o++] = len >> 8; z[o++] = ~len & 255; z[o++] = (~len >> 8) & 255; z.set(raw.subarray(s, s + len), o); o += len; }
+  let a = 1, b = 0; for (let i = 0; i < raw.length; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+  z[o++] = b >> 8; z[o++] = b & 255; z[o++] = a >> 8; z[o++] = a & 255;
+  const chunk = (type, data) => { const c = new Uint8Array(12 + data.length), dv = new DataView(c.buffer); dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) c[4 + i] = type.charCodeAt(i); c.set(data, 8); dv.setUint32(8 + data.length, crc32(c.subarray(4, 8 + data.length))); return c; };
+  const ihdr = new Uint8Array(13), hv = new DataView(ihdr.buffer); hv.setUint32(0, w); hv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = ch === 2 ? 4 : 6;
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))];
+  let s = ''; for (const part of parts) for (let i = 0; i < part.length; i += 8192) s += String.fromCharCode.apply(null, part.subarray(i, i + 8192));
+  return 'data:image/png;base64,' + btoa(s);
 }
 function decNums(str, stride, scale = 10) {
   const prev = new Array(stride).fill(0); const out = []; let z = 0, mul = 1, i = 0;

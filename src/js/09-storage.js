@@ -61,7 +61,7 @@ async function loadById(id, hint) {
   return o;
 }
 function openDoc(d, fresh) {
-  doc = d; activeLayerId = doc.layers[doc.layers.length - 1].id; undoStack.length = redoStack.length = 0; sel.clear(); selXf = null; live = null;
+  doc = d; activeLayerId = doc.layers[doc.layers.length - 1].id; undoStack.length = redoStack.length = 0; sel.clear(); selXf = null; live = null; pe = null; closePops();
   thumbMap.clear(); TOOLS.poly.reset();
   const j = JSON.stringify(serializeDoc()); lastLocal = fresh ? '' : j; lastCloud = fresh ? '' : j;
   $('#docName').value = doc.name; setSym(doc.sym.mode); renderLayers(); fitView();
@@ -108,6 +108,7 @@ async function openGallery() {
   }
   D.body.append(el('p', { class: 'note', text: (Cloud.ok ? 'Drawings save automatically to your account, so they follow you between devices. ' : 'Drawings save automatically in this browser. Export a project file to keep a copy elsewhere. ') + cloudNote }));
   D.foot.append(oBtn('Back up all drawings', 'dup', backupAll), oBtn('Import file', 'export', () => $('#fileProj').click()));
+  D.body.append(el('p', { class: 'note', text: 'Import file opens a project, a backup, or an SVG as a new drawing with editable shapes.' }));
 }
 $('#btnGallery').onclick = openGallery;
 
@@ -145,25 +146,50 @@ async function offerFile(filename, data, fallback) {
 let prepared = null, prepSeq = 0;
 async function prepareExport(o) {
   const seq = ++prepSeq; prepared = null; const base = slug(doc.name); let f;
-  if (o.fmt === 'png') { const { blob, canvas } = await renderPNGBlob(o.scale, o); f = { name: base + '.png', data: blob, canvas }; }
+  if (o.fmt === 'png') {
+    const px = exportPx(o), { blob, canvas } = await renderPNGBlob(px ? 1 : o.scale, { ...o, ...(px || {}) });
+    f = { name: base + (px ? `-${canvas.width}x${canvas.height}` : '') + '.png', data: blob, canvas };
+  }
   else if (o.fmt === 'svg') { const svg = buildSVG(o); f = { name: base + '.svg', data: new Blob([svg], { type: 'image/svg+xml' }), text: svg, kind: 'SVG' }; }
   else { const j = JSON.stringify(serializeDoc()); f = { name: base + '.json', data: new Blob([j], { type: 'application/json' }), text: j, kind: 'Project file' }; }
   if (seq === prepSeq) prepared = f; return f;
 }
+// Exact pixel size for PNG export: {width, height, crop}. Remembered per drawing.
+function exportPx(o) {
+  if (o.scale !== 'px') return null; const p = (o.px && o.px[doc.id]) || { w: doc.w, h: doc.h, crop: false };
+  const w = clamp(Math.round(p.w) || doc.w, 8, 8192), h = p.crop ? clamp(Math.round(p.h) || doc.h, 8, 8192) : Math.max(1, Math.round(w * doc.h / doc.w));
+  return { width: w, height: h, crop: !!p.crop };
+}
 function exportDialog() {
-  const D = dialog('Export'); const o = store('export') || { fmt: 'png', scale: 2, bg: true, mask: false };
+  const D = dialog('Export'); const o = store('export') || { fmt: 'png', scale: 2, bg: true, mask: false }; if (typeof o.px !== 'object' || !o.px) o.px = {};
   const body = el('div', { style: 'display:flex;flex-direction:column;gap:14px' }); D.body.append(body);
   const draw = () => {
     body.innerHTML = ''; store('export', o); prepareExport(o);
     body.append(oSeg('Format', [['png', 'PNG image'], ['svg', 'SVG vector'], ['json', 'Project file']], o.fmt, (v) => { o.fmt = v; draw(); }));
-    if (o.fmt === 'png') body.append(oSeg('Scale', [[1, `1× · ${doc.w}×${doc.h}`], [2, `2× · ${doc.w * 2}×${doc.h * 2}`], [4, `4× · ${doc.w * 4}×${doc.h * 4}`]], o.scale, (v) => { o.scale = v; draw(); }));
+    if (o.fmt === 'png') {
+      body.append(oSeg('Size', [[1, `1× · ${doc.w}×${doc.h}`], [2, `2× · ${doc.w * 2}×${doc.h * 2}`], [4, `4×`], ['px', 'Exact size']], o.scale, (v) => { o.scale = v; draw(); }));
+      if (o.scale === 'px') {
+        const cur = exportPx(o), save = (p) => { o.px[doc.id] = { ...cur, w: cur.width, h: cur.height, ...p }; store('export', o); prepareExport(o); };
+        const Wi = el('input', { type: 'number', min: 8, max: 8192, value: cur.width }), Hi = el('input', { type: 'number', min: 8, max: 8192, value: cur.height });
+        Wi.oninput = () => { if (!cur.crop) Hi.value = Math.round(+Wi.value * doc.h / doc.w); }; Hi.oninput = () => { if (!cur.crop) Wi.value = Math.round(+Hi.value * doc.w / doc.h); };
+        Wi.onchange = Hi.onchange = () => { save({ w: +Wi.value, h: +Hi.value }); draw(); };
+        const row = el('div', { style: 'display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap' }, el('label', { class: 'field', style: 'width:110px' }, el('span', { text: 'Width px' }), Wi), el('label', { class: 'field', style: 'width:110px' }, el('span', { text: 'Height px' }), Hi));
+        row.append(oChkX('Fill exactly (crops edges)', cur.crop, (v) => { save({ crop: v, h: v ? cur.height : Math.round(cur.width * doc.h / doc.w) }); draw(); }));
+        body.append(row);
+        const quick = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' });
+        for (const [lab, w, h] of [['BoosterPack art 688 × 528', 688, 528], ['Ability icon 96', 96, 96], ['Icon @2x 192', 192, 192], ['Icon 512', 512, 512]]) {
+          const same = Math.abs(w / h - doc.w / doc.h) < 0.012; const b = el('button', { class: 'chk' + (cur.width === w && cur.height === h ? ' on' : ''), text: lab }); b.onclick = () => { save({ w, h, crop: !same }); draw(); }; quick.append(b);
+        }
+        body.append(quick);
+      }
+    }
     if (o.fmt !== 'json') {
       const row = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' });
       if (doc.bg) row.append(oChkX('Include background', o.bg, (v) => { o.bg = v; draw(); }));
       if (doc.guide !== 'none') row.append(oChkX('Crop to ' + GUIDES.find(g => g.id === doc.guide).name.toLowerCase(), o.mask, (v) => { o.mask = v; draw(); }));
       body.append(row);
     }
-    body.append(el('p', { class: 'note', text: o.fmt === 'png' ? 'Reference layers are left out. Without a background the PNG keeps transparency, ready to drop into a card frame.' : o.fmt === 'svg' ? 'Clean vector paths, one group per layer. Opens in Figma, Illustrator, Inkscape and Affinity.' : 'Keeps every layer and shape so you can carry on editing. Open it later from Gallery → Import project file.' }));
+    body.append(el('p', { class: 'note', text: o.fmt === 'png' ? (o.scale === 'px' && exportPx(o).crop ? 'The drawing is scaled to cover the size and centred, so its edges are trimmed to fit. ' : '') + 'Reference layers are left out. Without a background the PNG keeps transparency, ready to drop into a card frame.' : o.fmt === 'svg' ? 'Clean vector paths, one group per layer. Opens in Figma, Illustrator, Inkscape and Affinity.' : 'Keeps every layer and shape so you can carry on editing. Open it later from Gallery → Import project file.' }));
   };
   draw();
   D.foot.append(oBtn('Cancel', null, D.close), oBtn('Save file', 'export', async () => {
@@ -198,8 +224,36 @@ $('#btnExport').onclick = exportDialog;
 
 // ---------- imports ----------
 $('#btnRef').onclick = () => $('#fileRef').click();
+const isSVGFile = (f) => f.type === 'image/svg+xml' || /\.svg$/i.test(f.name);
+const baseName = (f) => f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Imported';
+// Shapes from an SVG go into new layers above the active one, centred, scaled down if they don't fit
+function importSVGInto(text, name) {
+  let r; try { r = parseSVGShapes(text); } catch (e) { toast('That SVG couldn’t be read'); return 0; }
+  if (!r.groups.length) { toast('No shapes found in that SVG'); return 0; }
+  const k = Math.min(1, doc.w / r.w, doc.h / r.h), m = [k, 0, 0, k, r2((doc.w - r.w * k) / 2), r2((doc.h - r.h * k) / 2)];
+  pushUndo(); let at = layerIndex(activeLayerId) + 1, last = null, count = 0;
+  for (const g of r.groups) { const L = newLayer(r.groups.length > 1 ? g.name : name); L.items = g.items.map(it => isIdentity(m) ? it : transformItem(it, m)); count += L.items.length; doc.layers.splice(at++, 0, L); last = L; }
+  activeLayerId = last.id; changed();
+  toast(`Imported ${count} shape${count === 1 ? '' : 's'}` + (r.skipped ? ` · skipped ${r.skipped} text element${r.skipped === 1 ? '' : 's'} (convert text to outlines first)` : ''));
+  return count;
+}
+function docFromSVG(text, name) {
+  const r = parseSVGShapes(text); if (!r.groups.length) throw new Error('empty');
+  const k = Math.min(1, 4096 / r.w, 4096 / r.h), w = clamp(Math.round(r.w * k), 64, 4096), h = clamp(Math.round(r.h * k), 64, 4096);
+  const d = newDoc({ w, h }, { name, bg: null }); const m = [w / r.w, 0, 0, h / r.h, 0, 0];
+  d.layers = r.groups.map(g => { const L = newLayer(r.groups.length > 1 ? g.name : name); L.items = g.items.map(it => isIdentity(m) ? it : transformItem(it, m)); return L; });
+  return d;
+}
 $('#fileRef').addEventListener('change', (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (isSVGFile(f)) {
+    const D = dialog('Import SVG', 'small'); D.body.append(el('p', { class: 'note', text: 'Bring the SVG in as shapes you can edit and recolour, or as a locked picture to trace over.' }));
+    D.foot.append(oBtn('As a reference', 'image', () => { D.close(); addReference(f); }), oBtn('As editable shapes', 'poly', () => { D.close(); f.text().then(t => importSVGInto(t, baseName(f))); }, 'primary'));
+    return;
+  }
+  addReference(f);
+});
+function addReference(f) {
   const r = new FileReader(); r.onload = () => {
     const im = new Image(); im.onload = () => {
       const k = Math.min(1, 2000 / Math.max(im.width, im.height)); const c = mkCanvas(Math.round(im.width * k), Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
@@ -210,10 +264,15 @@ $('#fileRef').addEventListener('change', (e) => {
       doc.layers.push(L); changed(); toast('Reference added at 50%, locked. It’s left out of exports and fills.');
     }; im.onerror = () => toast('That image couldn’t be read'); im.src = r.result;
   }; r.readAsDataURL(f);
-});
+}
 $('#fileProj').addEventListener('change', (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   f.text().then(async (t) => {
+    if (isSVGFile(f) || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(t)) {
+      try { const d = docFromSVG(t, baseName(f)); await saveNow(); $$('.scrim').forEach(s => s.remove()); openDoc(d, true); scheduleSave(); toast('New drawing from ' + f.name); }
+      catch (err) { toast('That SVG couldn’t be read'); }
+      return;
+    }
     try {
       const o = JSON.parse(t);
       if (o.kind === 'quercus-studio-backup' && Array.isArray(o.drawings)) { await saveNow(); const n = await importDrawings(o.drawings); $$('.scrim').forEach(s => s.remove()); toast(`Restored ${n} drawing${n === 1 ? '' : 's'}`); openGallery(); return; }

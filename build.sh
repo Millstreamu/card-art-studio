@@ -4,12 +4,30 @@
 #   dist/site/                 installable web app (PWA) for GitHub Pages or any static host
 set -e
 cd "$(dirname "$0")"
+export LC_ALL=C   # src/js/*.js must join in plain byte order: 01, 02, 02b, ... 10
 VERSION=$(date +%Y%m%d%H%M%S)
 mkdir -p dist/site
+
+# UI fonts (Barlow, SIL Open Font License: assets/fonts/OFL-*.txt) are embedded so the page looks right offline
+# and wherever outside fonts are blocked. Latin subset only.
+RANGE='U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD'
+fontface() { # family weight file
+  printf "@font-face{font-family:'%s';font-style:normal;font-weight:%s;font-display:swap;src:url(data:font/woff2;base64," "$1" "$2"
+  base64 < "assets/fonts/$3" | tr -d '\n'
+  printf ") format('woff2');unicode-range:%s}\n" "$RANGE"
+}
 
 # 1. app body (shared by both outputs)
 {
   cat src/head.html
+  printf '<style>\n'
+  fontface Barlow 400 Barlow-400.woff2
+  fontface Barlow 500 Barlow-500.woff2
+  fontface Barlow 600 Barlow-600.woff2
+  fontface 'Barlow Condensed' 500 BarlowCondensed-500.woff2
+  fontface 'Barlow Condensed' 600 BarlowCondensed-600.woff2
+  fontface 'Barlow Condensed' 700 BarlowCondensed-700.woff2
+  printf '</style>\n'
   cat src/body.html
   printf '<script>\n(() => {\n"use strict";\n'
   cat src/js/*.js

@@ -139,9 +139,10 @@ window.addEventListener('keydown', (e) => {
   if (mod && k === 'd') { e.preventDefault(); selActions.dup(); return; }
   if (mod) return;
   if (e.key === ' ') { spaceDown = true; e.preventDefault(); return; }
-  if (e.key === 'Escape') { if (currentTool === 'poly') TOOLS.poly.reset(); clearSelection(); closePops(); requestRender(true); return; }
+  if (e.key === 'Escape') { if (pe) { exitPointEdit(); return; } if (currentTool === 'poly') TOOLS.poly.reset(); clearSelection(); closePops(); requestRender(true); return; }
   if (e.key === 'Enter' && currentTool === 'poly') { TOOLS.poly.commit(false); return; }
-  if ((e.key === 'Delete' || e.key === 'Backspace')) { if (currentTool === 'poly' && TOOLS.poly.pts.length) TOOLS.poly.removeLast(); else selActions.del(); e.preventDefault(); return; }
+  if (e.key === 'Enter' && pe) { exitPointEdit(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace')) { if (pe) peDelete(); else if (currentTool === 'poly' && TOOLS.poly.pts.length) TOOLS.poly.removeLast(); else selActions.del(); e.preventDefault(); return; }
   if (e.key.startsWith('Arrow') && sel.size) { const s = e.shiftKey ? 10 : 1; const d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key]; applyToSelection([1, 0, 0, 1, d[0], d[1]]); e.preventDefault(); return; }
   const map = { v: 'select', b: 'pen', l: 'lasso', p: 'poly', u: 'shape', g: 'fill', e: 'eraser', i: 'picker' };
   if (map[k]) { setTool(map[k]); return; }

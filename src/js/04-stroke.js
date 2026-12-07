@@ -76,36 +76,3 @@ class Ink {
     return out;
   }
 }
-
-// ---------- shape generators (sub-paths) ----------
-function rectSub(x0, y0, x1, y1) { return { p: [x0, y0, x1, y0, x1, y1, x0, y1], c: true, s: false }; }
-function rrectSub(x0, y0, x1, y1, rad) {
-  const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0); const X0 = Math.min(x0, x1), Y0 = Math.min(y0, y1), X1 = X0 + w, Y1 = Y0 + h;
-  const r = Math.min(rad, w / 2, h / 2); if (r <= 0.5) return rectSub(X0, Y0, X1, Y1);
-  const p = []; const seg = 10;
-  const corner = (cx, cy, a0) => { for (let i = 0; i <= seg; i++) { const a = a0 + (i / seg) * Math.PI / 2; p.push(r2(cx + Math.cos(a) * r), r2(cy + Math.sin(a) * r)); } };
-  corner(X1 - r, Y0 + r, -Math.PI / 2); corner(X1 - r, Y1 - r, 0); corner(X0 + r, Y1 - r, Math.PI / 2); corner(X0 + r, Y0 + r, Math.PI);
-  return { p, c: true, s: false };
-}
-function ellipseSub(cx, cy, rx, ry) { const N = 24, k = 1 / Math.cos(Math.PI / N); const p = []; for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2; p.push(r2(cx + Math.cos(a) * rx * k), r2(cy + Math.sin(a) * ry * k)); } return { p, c: true, s: true }; }
-function ngonSub(cx, cy, rx, ry, n) { const p = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / n) * Math.PI * 2; p.push(r2(cx + Math.cos(a) * rx), r2(cy + Math.sin(a) * ry)); } return { p, c: true, s: false }; }
-function starSub(cx, cy, rx, ry, n, inner) { const p = []; for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + (i / (n * 2)) * Math.PI * 2; const k = i % 2 ? inner : 1; p.push(r2(cx + Math.cos(a) * rx * k), r2(cy + Math.sin(a) * ry * k)); } return { p, c: true, s: false }; }
-function gemSub(x0, y0, x1, y1) { const X = (u) => r2(lerp(x0, x1, u)), Y = (v) => r2(lerp(y0, y1, v)); return { p: [X(0.22), Y(0), X(0.78), Y(0), X(1), Y(0.34), X(0.5), Y(1), X(0), Y(0.34)], c: true, s: false }; }
-
-function shapeItem(kind, x0, y0, x1, y1, o) {
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
-  const X0 = Math.min(x0, x1), Y0 = Math.min(y0, y1), X1 = Math.max(x0, x1), Y1 = Math.max(y0, y1);
-  let sub;
-  if (kind === 'line') return { t: 'path', sub: [{ p: [r2(x0), r2(y0), r2(x1), r2(y1)], c: false, s: false }], fill: null, stroke: o.color, sw: o.size, op: o.op };
-  if (kind === 'rect') sub = rectSub(X0, Y0, X1, Y1);
-  else if (kind === 'rrect') sub = rrectSub(X0, Y0, X1, Y1, o.radius * Math.min(rx, ry));
-  else if (kind === 'ellipse') sub = ellipseSub(cx, cy, rx, ry);
-  else if (kind === 'ngon') sub = ngonSub(cx, cy, rx, ry, o.sides);
-  else if (kind === 'star') sub = starSub(cx, cy, rx, ry, o.sides, o.inner);
-  else if (kind === 'gem') sub = gemSub(X0, Y0, X1, Y1);
-  const it = { t: 'path', sub: [sub], op: o.op, fill: null, stroke: null, sw: 0 };
-  if (o.style === 'fill' || o.style === 'both') it.fill = o.color;
-  if (o.style === 'outline') { it.stroke = o.color; it.sw = o.size; }
-  if (o.style === 'both') { it.stroke = o.color2; it.sw = o.size; }
-  return it;
-}

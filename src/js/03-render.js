@@ -39,34 +39,31 @@ function fitView() {
 }
 function updateHud() { $('#hud').textContent = Math.round(view.zoom * 100) + '%  ·  ' + doc.w + ' × ' + doc.h; }
 
-function layerGroups(layers = doc.layers) { const gs = []; for (const l of layers) { if (l.clip && gs.length) gs[gs.length - 1].push(l); else gs.push([l]); } return gs; }
 
 // ---------- paints & textures ----------
 const stopColor = (st) => (st[2] ?? 1) < 1 ? `rgba(${hexToRgb(st[1]).join(',')},${st[2]})` : st[1];
-function paintStyle(c, f) {
-  if (!isGrad(f)) return f;
+function paintStyle(c, f, bb) {
+  if (!isGrad(f)) return f; f = absPaint(f, bb);
   const g = f.g === 'rad' ? c.createRadialGradient(f.a[0], f.a[1], 0, f.a[0], f.a[1], Math.max(0.5, Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]))) : c.createLinearGradient(f.a[0], f.a[1], f.b[0], f.b[1]);
   for (const st of f.s) g.addColorStop(clamp(st[0], 0, 1), stopColor(st));
   return g;
 }
-const TEXTURES = [['none', 'None'], ['dots', 'Halftone'], ['lines', 'Hatch'], ['cross', 'Crosshatch'], ['grain', 'Grain'], ['stipple', 'Stipple']];
 const texTiles = {};
-function seeded(n) { let s = n; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
 function texTile(kind, tone) {
   const key = kind + tone; if (texTiles[key]) return texTiles[key];
-  const N = 128, c = mkCanvas(N, N), x = c.getContext('2d'); const col = tone === 'light' ? '#ffffff' : '#000000'; x.fillStyle = col;
+  const N = TILE, c = mkCanvas(N, N), x = c.getContext('2d'); const col = tone === 'light' ? '#ffffff' : '#000000'; x.fillStyle = col;
   const dot = (px, py, r) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { x.beginPath(); x.arc(px + ox, py + oy, r, 0, Math.PI * 2); x.fill(); } };
   if (kind === 'dots') { dot(N / 2, N / 2, N * 0.3); dot(0, 0, N * 0.3); }
   else if (kind === 'lines') x.fillRect(0, N * 0.33, N, N * 0.34);
   else if (kind === 'cross') { x.fillRect(0, N * 0.4, N, N * 0.2); x.fillRect(N * 0.4, 0, N * 0.2, N); }
-  else if (kind === 'stipple') { const rnd = seeded(7); for (let i = 0; i < 46; i++) dot(rnd() * N, rnd() * N, 1.6 + rnd() * 3.4); }
-  else if (kind === 'grain') { const d = x.createImageData(N, N), rnd = seeded(11), [r, g, b] = hexToRgb(col); for (let i = 0; i < N * N; i++) { const v = rnd(); d.data[i * 4] = r; d.data[i * 4 + 1] = g; d.data[i * 4 + 2] = b; d.data[i * 4 + 3] = v > 0.55 ? (v - 0.55) * 560 : 0; } x.putImageData(d, 0, 0); }
+  else if (kind === 'stipple') { for (const [px, py, r] of stippleDots()) dot(px, py, r); }
+  else if (kind === 'grain') { const d = x.createImageData(N, N), a = grainAlpha(), [r, g, b] = hexToRgb(col); for (let i = 0; i < N * N; i++) { d.data[i * 4] = r; d.data[i * 4 + 1] = g; d.data[i * 4 + 2] = b; d.data[i * 4 + 3] = a[i]; } x.putImageData(d, 0, 0); }
   return texTiles[key] = c;
 }
 function texPattern(c, t) {
   const p = c.createPattern(texTile(t.k, t.t), 'repeat'); const m = new DOMMatrix();
   if (t.k === 'lines' || t.k === 'cross') m.rotateSelf(45);
-  m.scaleSelf(t.s / 128); p.setTransform(m); return p;
+  m.scaleSelf(t.s / TILE); p.setTransform(m); return p;
 }
 
 function drawItem(c, it) {
@@ -76,8 +73,8 @@ function drawItem(c, it) {
   if (it.er) { c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.fill(P); c.globalCompositeOperation = 'source-over'; }
   else {
     if (it.fill) {
-      c.fillStyle = paintStyle(c, it.fill); c.fill(P, it.fr || 'nonzero');
-      if (it.tex) { c.globalAlpha = ga * op * it.tex.o; c.fillStyle = texPattern(c, it.tex); c.fill(P, it.fr || 'nonzero'); c.globalAlpha = ga * op; }
+      c.fillStyle = paintStyle(c, it.fill, isGrad(it.fill) ? itemBBox(it) : null); c.fill(P, it.fr || 'nonzero');
+      for (const t of texList(it.tex)) { c.globalAlpha = ga * op * t.o; c.fillStyle = texPattern(c, t); c.fill(P, it.fr || 'nonzero'); c.globalAlpha = ga * op; }
     }
     if (it.stroke && it.sw > 0) { c.lineWidth = it.sw; c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = it.stroke; c.stroke(P); }
   }
@@ -95,25 +92,60 @@ function drawLayerItems(c, layer, t, withLive) {
   }
 }
 function groupNeedsIsolation(g, withLive) {
-  if (g.length > 1 || g[0].opacity < 1) return true;
+  if (g.length > 1 || g[0].opacity < 1 || hasFx(g[0])) return true;
   if (g[0].items.some(i => i.er)) return true;
   if (withLive && live && live.layerId === g[0].id && live.items.some(i => i.er)) return true;
   return false;
 }
+// ---------- layer effects: texture overlay, blur, glow and drop shadow ----------
+const canFilter = typeof ctx.filter === 'string';
+function blurCanvas(src, sigma, W, H, key) {
+  const F = scratch(key, W, H), fx = F.getContext('2d');
+  if (canFilter) { fx.filter = `blur(${r2(sigma)}px)`; fx.drawImage(src, 0, 0); fx.filter = 'none'; return F; }
+  // older Safari: shrink and enlarge again, a soft approximation of a blur
+  const k = Math.max(1, Math.round(sigma / 1.2 * 2) / 2), w = Math.max(1, Math.round(W / k)), h = Math.max(1, Math.round(H / k));
+  const S = scratch(key + 's', w, h), sx = S.getContext('2d'); sx.imageSmoothingQuality = 'high'; sx.drawImage(src, 0, 0, w, h);
+  fx.imageSmoothingQuality = 'high'; fx.drawImage(S, 0, 0, W, H); return F;
+}
+function layerFx(B, L, t, W, H) { // texture and blur on the layer's own pixels; returns the canvas to composite
+  const f = L.fx; if (!f) return B; const bx = B.getContext('2d');
+  for (const tx of texList(f.tex)) { bx.save(); bx.setTransform(...t); bx.globalCompositeOperation = 'source-atop'; bx.globalAlpha = tx.o; bx.fillStyle = texPattern(bx, tx); bx.fillRect(-t[4] / t[0], -t[5] / t[3], W / t[0], H / t[3]); bx.restore(); }
+  if (f.blur > 0 && f.blur * t[0] >= 0.3) return blurCanvas(B, f.blur * t[0], W, H, 'f');
+  return B;
+}
+function drawHalo(x, S, f, t, op, W, H) { // glow and shadow: a tinted, blurred copy of the layer's shape
+  for (const [h, dx, dy] of [[f.shadow, f.shadow && f.shadow.x, f.shadow && f.shadow.y], [f.glow, 0, 0]]) {
+    if (!h || !(h.o > 0)) continue;
+    const G = scratch('g', W, H), gx = G.getContext('2d'); gx.drawImage(S, 0, 0); gx.globalCompositeOperation = 'source-in'; gx.fillStyle = h.c; gx.fillRect(0, 0, W, H);
+    const B = h.r * t[0] >= 0.3 ? blurCanvas(G, h.r * t[0], W, H, 'k') : G;
+    x.globalAlpha = clamp(h.o, 0, 1) * op; x.drawImage(B, (dx || 0) * t[0], (dy || 0) * t[3]); x.globalAlpha = 1;
+  }
+}
 function renderGroup(c, g, t, W, H, opts = {}) {
-  const base = g[0]; if (!base.visible || (opts.noRef && base.ref)) return;
-  const withLive = !opts.noLive;
-  if (!groupNeedsIsolation(g, withLive)) { drawLayerItems(c, base, t, withLive); c.setTransform(1, 0, 0, 1, 0, 0); return; }
-  const A = scratch('a', W, H), ax = A.getContext('2d');
-  drawLayerItems(ax, base, t, withLive);
-  for (let i = 1; i < g.length; i++) {
-    const L = g[i]; if (!L.visible || (opts.noRef && L.ref)) continue;
+  const withLive = !opts.noLive, skip = (L) => !L.visible || (opts.noRef && L.ref);
+  if (!groupNeedsIsolation(g, withLive)) { if (!skip(g[0])) { drawLayerItems(c, g[0], t, withLive); c.setTransform(1, 0, 0, 1, 0, 0); } return; }
+  const A = scratch('a', W, H), ax = A.getContext('2d'); let Hc = null, empty = true;
+  for (let i = 0; i < g.length; i++) {
+    const L = g[i]; if (skip(L)) continue;
+    const isClip = i > 0 && L.clip; if (isClip && empty) continue;
+    if (empty && !hasFx(L)) { // first layer, no effects: draw straight in and fade by its opacity
+      drawLayerItems(ax, L, t, withLive); ax.setTransform(1, 0, 0, 1, 0, 0);
+      if (L.opacity < 1) { ax.globalCompositeOperation = 'destination-in'; ax.globalAlpha = L.opacity; ax.fillRect(0, 0, W, H); ax.globalCompositeOperation = 'source-over'; ax.globalAlpha = 1; }
+      empty = false; continue;
+    }
     const B = scratch('b', W, H), bx = B.getContext('2d');
     drawLayerItems(bx, L, t, withLive); bx.setTransform(1, 0, 0, 1, 0, 0);
-    ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalCompositeOperation = 'source-atop'; ax.globalAlpha = L.opacity; ax.drawImage(B, 0, 0); ax.globalCompositeOperation = 'source-over'; ax.globalAlpha = 1;
+    const S = layerFx(B, L, t, W, H), f = L.fx;
+    if (f && (f.glow || f.shadow)) {
+      if (isClip) { ax.globalCompositeOperation = 'source-atop'; drawHalo(ax, S, f, t, L.opacity, W, H); ax.globalCompositeOperation = 'source-over'; }
+      else { if (!Hc) Hc = scratch('h', W, H); drawHalo(Hc.getContext('2d'), S, f, t, L.opacity, W, H); }
+    }
+    ax.globalAlpha = L.opacity; ax.globalCompositeOperation = isClip ? 'source-atop' : 'source-over'; ax.drawImage(S, 0, 0);
+    ax.globalAlpha = 1; ax.globalCompositeOperation = 'source-over'; empty = false;
   }
-  ax.setTransform(1, 0, 0, 1, 0, 0);
-  c.setTransform(1, 0, 0, 1, 0, 0); const ga = c.globalAlpha; c.globalAlpha = ga * base.opacity; c.drawImage(A, 0, 0); c.globalAlpha = ga;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (Hc) c.drawImage(Hc, 0, 0);
+  if (!empty) c.drawImage(A, 0, 0);
 }
 
 let full = true, rafId = 0;
@@ -156,14 +188,6 @@ function render() {
 }
 
 // ---------- overlays (screen space) ----------
-function traceGuide(tr, kind, w, h) {
-  const mn = Math.min(w, h), m = mn * 0.04;
-  if (kind === 'card') { const i = mn * 0.06, r = mn * 0.05, x0 = i, y0 = i, x1 = w - i, y1 = h - i; tr.moveTo(x0 + r, y0); tr.lineTo(x1 - r, y0); tr.quadraticCurveTo(x1, y0, x1, y0 + r); tr.lineTo(x1, y1 - r); tr.quadraticCurveTo(x1, y1, x1 - r, y1); tr.lineTo(x0 + r, y1); tr.quadraticCurveTo(x0, y1, x0, y1 - r); tr.lineTo(x0, y0 + r); tr.quadraticCurveTo(x0, y0, x0 + r, y0); tr.closePath(); }
-  else if (kind === 'hex') { tr.moveTo(w / 2, m); tr.lineTo(w - m, h * 0.24); tr.lineTo(w - m, h * 0.76); tr.lineTo(w / 2, h - m); tr.lineTo(m, h * 0.76); tr.lineTo(m, h * 0.24); tr.closePath(); }
-  else if (kind === 'circle') traceSub(tr, ellipseSub(w / 2, h / 2, w / 2 - m, h / 2 - m));
-  else if (kind === 'diamond') { tr.moveTo(w / 2, m); tr.lineTo(w - m, h / 2); tr.lineTo(w / 2, h - m); tr.lineTo(m, h / 2); tr.closePath(); }
-  else if (kind === 'shield') { tr.moveTo(m, m); tr.lineTo(w - m, m); tr.lineTo(w - m, h * 0.42); tr.quadraticCurveTo(w - m, h * 0.8, w / 2, h - m); tr.quadraticCurveTo(m, h * 0.8, m, h * 0.42); tr.closePath(); }
-}
 function guidePath2D(kind = doc.guide) { const p = new Path2D(); traceGuide(p, kind, doc.w, doc.h); return p; }
 
 function drawOverlays() {
@@ -219,7 +243,7 @@ function drawOverlays() {
 
 // ---------- offscreen renderers used by export, fill and thumbnails ----------
 function renderDocTo(c, scale, opts = {}) {
-  const W = c.canvas.width, H = c.canvas.height; const t = [scale, 0, 0, scale, (opts.ox || 0), (opts.oy || 0)];
+  const W = c.canvas.width, H = c.canvas.height; const t = [scale, 0, 0, opts.sy || scale, (opts.ox || 0), (opts.oy || 0)];
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (opts.bg && doc.bg) { c.fillStyle = doc.bg; c.fillRect(0, 0, W, H); }
   const layers = opts.layers || doc.layers;
@@ -227,9 +251,14 @@ function renderDocTo(c, scale, opts = {}) {
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (opts.mask && doc.guide !== 'none') { c.save(); c.setTransform(...t); c.globalCompositeOperation = 'destination-in'; c.fillStyle = '#000'; c.fill(guidePath2D()); c.restore(); }
 }
-function renderPNGBlob(scale, opts) {
-  const c = mkCanvas(Math.round(doc.w * scale), Math.round(doc.h * scale)); const x = c.getContext('2d');
-  renderDocTo(x, scale, { bg: opts.bg, noRef: true, mask: opts.mask });
+// opts.width / opts.height give an exact pixel size; otherwise the drawing is scaled by `scale`.
+// With opts.crop the drawing covers width × height and is centred (edges trimmed), like CSS object-fit: cover.
+function renderPNGBlob(scale, opts = {}) {
+  let w, h, sx, sy, ox = 0, oy = 0;
+  if (opts.crop && opts.width && opts.height) { w = Math.round(opts.width); h = Math.round(opts.height); sx = sy = Math.max(w / doc.w, h / doc.h); ox = (w - doc.w * sx) / 2; oy = (h - doc.h * sy) / 2; }
+  else { w = Math.max(1, Math.round(opts.width || doc.w * scale)); h = Math.max(1, Math.round(opts.height || doc.h * w / doc.w)); sx = w / doc.w; sy = h / doc.h; }
+  const c = mkCanvas(w, h); const x = c.getContext('2d');
+  renderDocTo(x, sx, { sy, ox, oy, bg: opts.bg, noRef: true, mask: opts.mask });
   return new Promise(res => c.toBlob(b => res({ blob: b, canvas: c }), 'image/png'));
 }
 function thumbDataURL(max = 320) {
@@ -237,63 +266,4 @@ function thumbDataURL(max = 320) {
   x.fillStyle = doc.bg || '#ffffff'; x.fillRect(0, 0, c.width, c.height);
   renderDocTo(x, s, { noRef: false });
   return c.toDataURL('image/jpeg', 0.82);
-}
-
-// ---------- SVG export ----------
-function esc(s) { return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
-function svgPaint(f, D) {
-  if (!isGrad(f)) return f; const id = 'd' + (D.n++);
-  const stops = f.s.map(st => `<stop offset="${r2(st[0])}" stop-color="${st[1]}"${(st[2] ?? 1) < 1 ? ` stop-opacity="${st[2]}"` : ''}/>`).join('');
-  if (f.g === 'rad') D.defs.push(`<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${f.a[0]}" cy="${f.a[1]}" r="${r2(Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]))}">${stops}</radialGradient>`);
-  else D.defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f.a[0]}" y1="${f.a[1]}" x2="${f.b[0]}" y2="${f.b[1]}">${stops}</linearGradient>`);
-  return `url(#${id})`;
-}
-const texURL = {};
-function svgTex(t, D) {
-  const id = 'd' + (D.n++), s = r2(t.s), col = t.t === 'light' ? '#fff' : '#000'; let inner;
-  if (t.k === 'dots') inner = [[s / 2, s / 2], [0, 0], [s, 0], [0, s], [s, s]].map(([x, y]) => `<circle cx="${r2(x)}" cy="${r2(y)}" r="${r2(s * 0.3)}"/>`).join('');
-  else if (t.k === 'lines') inner = `<rect y="${r2(s * 0.33)}" width="${s}" height="${r2(s * 0.34)}"/>`;
-  else if (t.k === 'cross') inner = `<rect y="${r2(s * 0.4)}" width="${s}" height="${r2(s * 0.2)}"/><rect x="${r2(s * 0.4)}" width="${r2(s * 0.2)}" height="${s}"/>`;
-  else { const k = t.k + t.t; texURL[k] ||= texTile(t.k, t.t).toDataURL(); inner = `<image href="${texURL[k]}" width="${s}" height="${s}"/>`; }
-  const rot = (t.k === 'lines' || t.k === 'cross') ? ' patternTransform="rotate(45)"' : '';
-  D.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" width="${s}" height="${s}"${rot}><g fill="${col}">${inner}</g></pattern>`);
-  return `url(#${id})`;
-}
-function svgItem(it, white, D) {
-  const op = it.op ?? 1; const opA = op < 1 ? ` opacity="${r2(op)}"` : '';
-  if (it.t === 'image') { if (white) return `<rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" fill="#fff"${it.m ? ` transform="matrix(${it.m.map(r2).join(' ')})"` : ''}/>`; return `<image href="${esc(it.src)}" x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}"${opA}${it.m ? ` transform="matrix(${it.m.map(r2).join(' ')})"` : ''} preserveAspectRatio="none"/>`; }
-  const w = new DWriter();
-  if (it.t === 'stroke') traceStroke(w, it.pts, true); else for (const s of it.sub) traceSub(w, s);
-  const fill = it.fill ? (white ? '#fff' : svgPaint(it.fill, D)) : 'none'; const fr = it.fr ? ` fill-rule="${it.fr}"` : '';
-  let a = `<path d="${w}" fill="${fill}"${fr}${opA}`;
-  if (it.t === 'path' && it.stroke && it.sw > 0) a += ` stroke="${white ? '#fff' : it.stroke}" stroke-width="${r2(it.sw)}" stroke-linecap="round" stroke-linejoin="round"`;
-  a += '/>';
-  if (it.tex && it.fill && !white) a += `<path d="${w}" fill="${svgTex(it.tex, D)}"${fr} opacity="${r2(it.tex.o * op)}"/>`;
-  return a;
-}
-function buildSVG(opts = {}) {
-  const D = { defs: [], n: 0 }, defs = D.defs; let n = 0;
-  const layerBody = (L, white) => {
-    let acc = '';
-    for (const it of L.items) {
-      if (it.er) { const id = 'e' + (n++); const w = new DWriter(); traceStroke(w, it.pts, true); defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${doc.w}" height="${doc.h}"><rect width="${doc.w}" height="${doc.h}" fill="#fff"/><path d="${w}" fill="#000"${(it.op ?? 1) < 1 ? ` fill-opacity="${r2(it.op)}"` : ''}/></mask>`); acc = `<g mask="url(#${id})">${acc}</g>`; }
-      else acc += svgItem(it, white, D);
-    }
-    return acc;
-  };
-  let body = '';
-  for (const g of layerGroups()) {
-    const base = g[0]; if (!base.visible || base.ref) continue;
-    let content = layerBody(base, false);
-    for (let i = 1; i < g.length; i++) {
-      const L = g[i]; if (!L.visible || L.ref) continue; const id = 'c' + (n++);
-      defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${doc.w}" height="${doc.h}">${layerBody(base, true)}</mask>`);
-      content += `<g mask="url(#${id})"${L.opacity < 1 ? ` opacity="${r2(L.opacity)}"` : ''}>${layerBody(L, false)}</g>`;
-    }
-    body += `<g id="${esc(base.name.replace(/\s+/g, '-'))}"${base.opacity < 1 ? ` opacity="${r2(base.opacity)}"` : ''}>${content}</g>`;
-  }
-  let clip = '';
-  if (opts.mask && doc.guide !== 'none') { const w = new DWriter(); traceGuide(w, doc.guide, doc.w, doc.h); defs.push(`<clipPath id="frame"><path d="${w}"/></clipPath>`); clip = ' clip-path="url(#frame)"'; }
-  const bg = opts.bg && doc.bg ? `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${doc.w}" height="${doc.h}" viewBox="0 0 ${doc.w} ${doc.h}"><title>${esc(doc.name)}</title><defs>${defs.join('')}</defs><g${clip}>${bg}${body}</g></svg>`;
 }
