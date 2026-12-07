@@ -41,6 +41,7 @@ fontface() { # family weight file
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<title>Quercus Card Art Studio</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -58,7 +59,7 @@ HEAD
   cat <<'TAIL'
 <script>
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline installation unavailable:', err));
 }
 </script>
 </body>
@@ -93,12 +94,12 @@ sed "s/__VERSION__/$VERSION/" > dist/site/sw.js <<'SW'
 const CACHE = 'quercus-studio-__VERSION__';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('quercus-studio-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const req = e.request; if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (req.mode === 'navigate' || (url.origin === location.origin && url.pathname.endsWith('/index.html'))) {
-    e.respondWith(fetch(req).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', copy)); return r; }).catch(() => caches.match('./index.html')));
+    e.respondWith(fetch(req).then(async (r) => { if (!r.ok) throw new Error('Studio unavailable'); const c = await caches.open(CACHE); await c.put('./index.html', r.clone()); return r; }).catch(async () => (await caches.match('./index.html')) || new Response('Card Studio is offline. Open it online once to install.', {status: 503})));
     return;
   }
   e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((r) => { if (r.ok || r.type === 'opaque') { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return r; })));
