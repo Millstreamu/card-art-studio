@@ -60,6 +60,14 @@ function buildOptions() {
     add(oRange('Taper in', 0, 1, 0.01, s.taperS, pct, (v) => { s.taperS = v; }));
     add(oRange('Taper out', 0, 1, 0.01, s.taperE, pct, (v) => { s.taperE = v; }));
     add(el('span', { class: 'hint', text: 'Hold still at the end of a stroke to snap it to a line or ellipse' }));
+  } else if (currentTool === 'smart') {
+    const s=settings.smart;
+    add(oSeg('Construct',SC_TYPES,s.type,scSwitch));
+    const variant=el('select',{'aria-label':'Construction profile'});for(const [k,n] of SC_VARIANTS[s.type])variant.append(el('option',{value:k,text:n}));variant.value=s.variant;variant.onchange=()=>{s.variant=variant.value;if(s.type==='grip')s.material=s.variant==='wood'?'wood':'leather';if(s.type==='ribbon')s.material=s.variant==='magic'?'ember':'fabric';saveSettings();re();};add(variant);
+    const material=el('select',{'aria-label':'Construction material'});for(const [k,v] of Object.entries(AD_MATERIALS))material.append(el('option',{value:k,text:v.name}));material.value=s.material;material.onchange=()=>{s.material=material.value;saveSettings();};add(material);
+    add(oRange('Width',2,240,1,s.size,v=>Math.round(v)+' px',v=>{s.size=v;syncSliders();}));
+    add(oChk('Ornament',s.ornament,v=>s.ornament=v),oChk('Surface detail',s.finish,v=>s.finish=v),oBtn('Art direction','',adPanel));
+    add(el('span',{class:'hint',text:['blade','grip'].includes(s.type)?'Drag from base to tip. Width is controlled by brush size.':'shield'===s.type?'Drag from top to bottom. Width sets the silhouette.':'Draw a flowing curve. Pressure changes the width.'}));
   } else if (currentTool === 'art') {
     const s=settings.art;
     add(oSeg('Artistic paint β',ART_PRESETS,s.preset,v=>{s.preset=v;saveSettings();re();}));
