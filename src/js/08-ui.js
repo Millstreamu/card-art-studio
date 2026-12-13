@@ -49,6 +49,7 @@ function oChk(label, val, on) { const b = el('button', { class: 'chk' + (val ? '
 function oBtn(label, ic, on, cls = '') { const b = el('button', { class: 'btn ' + cls, html: (ic ? icon(ic) : '') + '<span>' + label + '</span>' }); b.onclick = on; return b; }
 const pct = (v) => Math.round(v * 100) + '%';
 
+$('#btnArtDirection').addEventListener('click',adPanel);
 function buildOptions() {
   ob.innerHTML = ''; const add = (...x) => ob.append(...x); const re = () => buildOptions();
   if (currentTool === 'pen') {
@@ -125,6 +126,7 @@ function buildOptions() {
     const s = settings.select;
     if (sel.size) {
       add(el('span', { class: 'hint', text: sel.size + ' selected' }));
+      const smart=el('select',{'aria-label':'Smart material'});for(const [k,v] of Object.entries(AD_MATERIALS))smart.append(el('option',{value:k,text:v.name}));smart.value=adState().material;smart.onchange=()=>adApply(smart.value);add(smart,oBtn('Style selected β','',()=>adApply(smart.value)),oBtn('Art direction','',adPanel),oBtn('Finish artwork','',adQuickFinish));
       add(oBtn('Save asset / brush','plus',betaSaveAsset),oBtn('Paint treatment β','paint',artShapeFill));
       const m=el('select',{'aria-label':'Material preset'});for(const key of Object.keys(BETA_MATERIALS))m.append(el('option',{value:key,text:key}));m.value=settings.beta.material||'steel';m.onchange=()=>{settings.beta.material=m.value;saveSettings();};add(m,oBtn('Apply material β','',betaMaterial),oBtn('Bevel β','',betaBevel),oBtn('Facet β','',()=>betaShapeOp('facet')),oBtn('Union β','',()=>betaShapeOp('union')),oBtn('Subtract β','',()=>betaShapeOp('subtract')),oBtn('Intersect β','',()=>betaShapeOp('intersect')),oBtn('Divide β','',()=>betaShapeOp('divide')));
       if (editTarget()) add(oBtn('Edit points', 'poly', () => { const t = editTarget(); if (t) enterPointEdit(t[0], t[1]); }));
