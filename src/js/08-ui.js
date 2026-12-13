@@ -59,6 +59,14 @@ function buildOptions() {
     add(oRange('Taper in', 0, 1, 0.01, s.taperS, pct, (v) => { s.taperS = v; }));
     add(oRange('Taper out', 0, 1, 0.01, s.taperE, pct, (v) => { s.taperE = v; }));
     add(el('span', { class: 'hint', text: 'Hold still at the end of a stroke to snap it to a line or ellipse' }));
+  } else if (currentTool === 'beta') {
+    const s = settings.beta;
+    add(oSeg('Beta brush', BETA_BRUSHES, s.preset, v => { s.preset = v; saveSettings(); re(); }));
+    add(oRange('Detail density', 0, 1, .01, s.density, pct, v => { s.density = v; saveSettings(); }));
+    add(oRange('Variation', 0, 1, .01, s.variation, pct, v => { s.variation = v; saveSettings(); }));
+    add(oRange('Grain', 0, .6, .01, s.texture, pct, v => { s.texture = v; saveSettings(); }));
+    add(oRange('Pressure', 0, 1, .01, s.pressure, pct, v => { s.pressure = v; saveSettings(); }));
+    add(el('span', {class:'hint', text:'BETA · Pick a colour and draw a long, smooth stroke. Size and opacity use the left sliders. Each stroke is a group of editable vector shapes.'}));
   } else if (currentTool === 'eraser') {
     add(oSeg('Erase', [['brush', 'Brush'], ['stroke', 'Whole shapes']], settings.eraser.mode, (v) => { settings.eraser.mode = v; re(); }));
     add(el('span', { class: 'hint', text: settings.eraser.mode === 'brush' ? 'Cuts through the active layer only' : 'Removes any shape or stroke you touch' }));
