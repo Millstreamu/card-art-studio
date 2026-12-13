@@ -62,7 +62,6 @@ function buildOptions() {
   } else if (currentTool === 'beta') {
     const s = settings.beta;
     const pick=el('select',{'aria-label':'Beta brush'}); for(const [key,name] of BETA_BRUSHES){const o=el('option',{value:key,text:name});pick.append(o);}pick.value=s.preset;pick.onchange=()=>{s.preset=pick.value;saveSettings();re();};add(pick);
-    if(s.preset==='custom') add(betaAssetPicker());
     add(oBtn('Insert saved asset','plus',()=>betaInsertAsset()),betaAssetPicker(),oBtn('Simplify reference','image',()=>betaReference()),oRange('Reference colours',3,12,1,s.colors||6,v=>String(v),v=>{s.colors=v;saveSettings();}));
     add(oRange('Detail density', 0, 1, .01, s.density, pct, v => { s.density = v; saveSettings(); }));
     add(oRange('Variation', 0, 1, .01, s.variation, pct, v => { s.variation = v; saveSettings(); }));
