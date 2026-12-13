@@ -63,6 +63,9 @@ function buildOptions() {
     const s=settings.art;
     add(oSeg('Artistic paint β',ART_PRESETS,s.preset,v=>{s.preset=v;saveSettings();re();}));
     add(oBtn('Import illustrated tip','image',artImportTip));
+    const tips=el('select',{'aria-label':'Artist brush library'});tips.append(el('option',{value:'',text:'Artist brush library'}));for(const a of artAllTips())tips.append(el('option',{value:a.id,text:a.name}));tips.value=s.preset==='library'?s.tip||'':'';tips.onchange=()=>{if(tips.value)artChooseTip(tips.value);};add(tips);
+    if(s.preset==='library'){const a=artAllTips().find(x=>x.id===s.tip);if(a){const preview=el('img',{src:a.src,alt:a.name,style:'width:46px;height:46px;object-fit:contain;background:#eee;border-radius:4px'});add(preview,el('span',{class:'hint',text:a.colour?'Original colour artwork':'David Revoy · CC BY 4.0 · tinted to current colour'}));if(a.colour)add(oBtn('Remove tip','trash',()=>{artCustom=artCustom.filter(x=>x.id!==a.id);try{localStorage.setItem('quercus-art-tips-v1',JSON.stringify(artCustom));}catch{}artLibraryCache.delete(a.id);s.preset='gouache';s.tip='';saveSettings();re();}));}}
+
     if(s.preset==='image')add(el('span',{class:'hint',text:artTipName||'Choose a transparent PNG to paint with its original colours'}));
     add(oRange('Pigment flow',.05,1,.01,s.flow,pct,v=>{s.flow=v;}));
     add(oRange('Grain',0,1,.01,s.grain,pct,v=>{s.grain=v;}));
