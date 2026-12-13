@@ -40,7 +40,7 @@ function scGeometry(raw,s,a,base,seed){
    pth([[0,0],...core,[L,0]],grad([[0,mid],[.38,dark],[.64,mid],[1,light]], [0,0],[1,1]),{texture:true,surface:true});
    pth([[0,0],...coreN,[L,0]],grad([[0,light],[.3,mid],[.72,light],[1,mid]], [0,0],[1,1]),{texture:true});
    const outer=lit===1?pos:neg;
-   line(outer.slice(0,-1),shine,Math.max(.65,w*.045),.85);
+   line(outer,shine,Math.max(.65,w*.045),.85);
    line([[L*.07,0],[L*.85,0],[L,0]],deep,Math.max(.6,w*.045),.55);
    if(s.ornament&&L>30){
      const f=w*.14,lo=L*.1,hi=L*.69;
@@ -64,7 +64,7 @@ function scGeometry(raw,s,a,base,seed){
    // centre ridge, sculpted as two curved faces within the shield.
    pth([[L*.14,0],[L*.43,-w*.16],[L*.81,0],[L*.43,w*.16]],grad([[0,light],[.5,mid],[1,dark]]),{k:'nqnq',op:.7});
    if(s.ornament){const cx=L*.43;ellipse(cx,0,Math.min(L*.115,w*.26),w*.28,deep,true);ellipse(cx,0,Math.min(L*.098,w*.22),w*.235,light,true);ellipse(cx,0,Math.min(L*.065,w*.14),w*.15,mid,true);
-     const rivets=s.variant==='round'?Array.from({length:10},(_,i)=>[L*.5+L*.43*Math.cos(i*Math.PI/5),w*.87*Math.sin(i*Math.PI/5)]):[[L*.07,-w*.88],[L*.07,w*.88],[L*.38,-w*.84],[L*.38,w*.84],[L*.68,-w*.49],[L*.68,w*.49],[L*.91,0]];
+     const rivets=s.variant==='round'?Array.from({length:10},(_,i)=>[L*.5+L*.43*Math.cos(i*Math.PI/5),w*.87*Math.sin(i*Math.PI/5)]):s.variant==='kite'?[[L*.12,-w*.48],[L*.12,w*.48],[L*.29,-w*.85],[L*.29,w*.85],[L*.56,-w*.6],[L*.56,w*.6],[L*.89,0]]:[[L*.07,-w*.88],[L*.07,w*.88],[L*.38,-w*.84],[L*.38,w*.84],[L*.68,-w*.49],[L*.68,w*.49],[L*.91,0]];
      for(const [x,y] of rivets){const rr=Math.min(4,w*.065);ellipse(x,y,rr*1.12,rr*1.12,dark);ellipse(x-rr*.16,y-rr*.16,rr*.72,rr*.72,light);}}
  }else if(s.type==='grip'){
    const w=Math.min(size*.5,L*.3),cap=Math.min(L*.11,w*.75);
