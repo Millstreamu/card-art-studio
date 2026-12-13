@@ -132,9 +132,10 @@ function buildOptions() {
     add(el('span', { class: 'hint', text: 'Drag a point to move it · tap the outline to add one · tap a selected point again to switch corner/curve' }));
   } else if (currentTool === 'select') {
     const s = settings.select;
+    add(oBtn('Finishing β','fx',finPanel));
     if (sel.size) {
       add(el('span', { class: 'hint', text: sel.size + ' selected' }));
-      const smart=el('select',{'aria-label':'Smart material'});for(const [k,v] of Object.entries(AD_MATERIALS))smart.append(el('option',{value:k,text:v.name}));smart.value=adState().material;smart.onchange=()=>adApply(smart.value);add(smart,oBtn('Style selected β','',()=>adApply(smart.value)),oBtn('Art direction','',adPanel),oBtn('Finish artwork','',adQuickFinish));
+      const smart=el('select',{'aria-label':'Smart material'});for(const [k,v] of Object.entries(AD_MATERIALS))smart.append(el('option',{value:k,text:v.name}));smart.value=adState().material;smart.onchange=()=>adApply(smart.value);add(oBtn('Auto finish','fx',()=>finRun('finish','selection')),smart,oBtn('Style selected β','',()=>adApply(smart.value)),oBtn('Art direction','',adPanel),oBtn('Finish artwork','',adQuickFinish));
       add(oBtn('Save asset / brush','plus',betaSaveAsset),oBtn('Paint treatment β','paint',artShapeFill));
       const m=el('select',{'aria-label':'Material preset'});for(const key of Object.keys(BETA_MATERIALS))m.append(el('option',{value:key,text:key}));m.value=settings.beta.material||'steel';m.onchange=()=>{settings.beta.material=m.value;saveSettings();};add(m,oBtn('Apply material β','',betaMaterial),oBtn('Bevel β','',betaBevel),oBtn('Facet β','',()=>betaShapeOp('facet')),oBtn('Union β','',()=>betaShapeOp('union')),oBtn('Subtract β','',()=>betaShapeOp('subtract')),oBtn('Intersect β','',()=>betaShapeOp('intersect')),oBtn('Divide β','',()=>betaShapeOp('divide')));
       if (editTarget()) add(oBtn('Edit points', 'poly', () => { const t = editTarget(); if (t) enterPointEdit(t[0], t[1]); }));
