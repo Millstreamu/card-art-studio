@@ -1,7 +1,7 @@
 // Smart construction beta. One gesture creates a grouped, editable illustration component.
 // Geometry is in local object coordinates, then mapped to the user's gesture.
 const SC_TYPES=[['blade','Blade'],['shield','Shield'],['grip','Wrapped grip'],['ribbon','Ribbon'],['fabric','Fabric']];
-const SC_VARIANTS={blade:[['long','Longsword'],['leaf','Leaf blade'],['dagger','Dagger'],['broken','Chipped blade']],shield:[['heater','Heater'],['round','Round'],['kite','Kite']],grip:[['wrap','Leather wrap'],['wood','Carved wood'],['cord','Cord wrap']],ribbon:[['silk','Silk'],['magic','Magic']],fabric:[['cloak','Cloak'],['banner','Banner']]};
+const SC_VARIANTS={blade:[['long','Longsword'],['leaf','Leaf blade'],['dagger','Dagger'],['broken','Chipped blade']],shield:[['heater','Heater'],['round','Round'],['kite','Kite'],['mirror','Sunburst mirror']],grip:[['wrap','Leather wrap'],['wood','Carved wood'],['cord','Cord wrap']],ribbon:[['silk','Silk'],['magic','Magic']],fabric:[['cloak','Cloak'],['banner','Banner']]};
 const SC_DEFAULT={blade:{size:48,variant:'long',material:'steel'},shield:{size:125,variant:'heater',material:'steel'},grip:{size:25,variant:'wrap',material:'leather'},ribbon:{size:48,variant:'silk',material:'fabric'},fabric:{size:115,variant:'cloak',material:'fabric'}};
 settings.smart={type:'blade',...SC_DEFAULT.blade,op:1,ornament:true,finish:true,remember:{}};
 function scSwitch(type){const s=settings.smart;s.remember={...s.remember,[s.type]:{size:s.size,variant:s.variant,material:s.material,ornament:s.ornament,finish:s.finish}};Object.assign(s,SC_DEFAULT[type],s.remember[type]||{ornament:true,finish:true},{type});saveSettings();buildOptions();syncSliders();}
@@ -52,6 +52,29 @@ function scGeometry(raw,s,a,base,seed){
    for(let i=0;i<Math.round(a.wear*10);i++){const u=.12+r()*.58,ww=w*.42*(1-u*.45),y=(r()-.5)*ww,x=L*u,len=Math.min(L*.07,w*(.15+r()*.4));line([[x,y],[x+len,y+len*.12]],deep,Math.max(.45,w*.025),.48);line([[x,y+.9],[x+len,y+len*.12+.9]],shine,.6,.5);}
  }else if(s.type==='shield'){
    const w=Math.min(size*.5,L*.85);
+   if(s.variant==='mirror'){
+     const rim=[ [0,0],[L*.19,-w],[L*.52,-w*.89],[L*.76,-w*.57],[L,0],[L*.76,w*.57],[L*.52,w*.89],[L*.19,w] ];
+     const center=L*.47,inset=f=>rim.map(([x,y])=>[center+(x-center)*f,y*f]);
+     const gold=['#5f3929','#b3864e','#f3d8a0'];
+     pth(rim,deep,{texture:true});
+     pth(inset(.975),grad([[0,gold[2]],[.32,gold[1]],[.68,gold[0]],[1,gold[1]]]),{texture:true,surface:true});
+     pth(inset(.86),deep);
+     const inner=inset(.825),origin=[L*.45,0];
+     const facet=[ '#93a4a5','#596f77','#34434e','#56666c','#242e3b','#4a5866','#bac5bb','#e1d7bb'];
+     for(let i=0;i<inner.length;i++){const j=(i+1)%inner.length;const a0=inner[i],b0=inner[j],q=facet[i];pth([origin,a0,b0],grad([[0,shadeColor(q,.22)],[.5,q],[1,shadeColor(q,-.24)]]),{texture:true,surface:false});}
+     for(let i=0;i<inner.length;i++){const q=inner[i];line([origin,q],i===0||i===7?'#ece2c9':'#303943',Math.max(.5,w*.011),.75);}
+     if(s.ornament){
+       const cx=L*.45,rad=Math.min(w*.29,L*.13);
+       for(let i=0;i<12;i++){const angle=i*Math.PI/6,wide=.14,far=rad*(i%3===0?2.48:i%2===0?1.95:1.55);const p=(r,t)=>[cx+Math.cos(t)*r,Math.sin(t)*r];
+         pth([p(rad*.64,angle-wide),p(far,angle),p(rad*.64,angle+wide)],i%2?gold[1]:gold[2],{op:.95});}
+       ellipse(cx,0,rad*1.04,rad*1.04,gold[0],true);
+       ellipse(cx,0,rad*.95,rad*.95,grad([[0,'#fff1c6'],[.43,'#e5b878'],[1,'#8a5638']]),true);
+       ellipse(cx-rad*.16,-rad*.16,rad*.50,rad*.5,'#f3d8a0');
+       const rivets=inset(.916);
+       for(let i=0;i<rivets.length;i++){const a0=rivets[i],b0=rivets[(i+1)%rivets.length],x=lerp(a0[0],b0[0],.5),y=lerp(a0[1],b0[1],.5),rr=Math.max(1.5,Math.min(3.6,w*.034));ellipse(x,y,rr,rr,gold[0]);ellipse(x-rr*.2,y-rr*.2,rr*.58,rr*.58,gold[2]);}
+     }
+     return out;
+   }
    let outer,k;
    if(s.variant==='round'){outer=[[0,0],[0,-w*.55],[L*.22,-w],[L*.5,-w],[L*.78,-w],[L,-w*.55],[L,0],[L,w*.55],[L*.78,w],[L*.5,w],[L*.22,w],[0,w*.55]];k='nccnccnccncc';}
    else if(s.variant==='kite'){outer=[[0,0],[L*.11,-w*.7],[L*.25,-w],[L*.48,-w*.86],[L*.82,-w*.27],[L,0],[L*.82,w*.27],[L*.48,w*.86],[L*.25,w],[L*.11,w*.7]];k='nqnnqnqnnq';}
