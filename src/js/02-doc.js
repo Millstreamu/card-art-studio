@@ -44,8 +44,8 @@ function layerOfItem(it) { return doc.layers.find(l => l.items.includes(it)); }
 
 // ---------- undo ----------
 const undoStack = [], redoStack = [];
-function snapshot() { return { layers: doc.layers.map(l => ({ ...l, items: l.items.slice() })), active: activeLayerId, bg: doc.bg }; }
-function restore(s) { doc.layers = s.layers.map(l => ({ ...l, items: l.items.slice() })); activeLayerId = s.active; doc.bg = s.bg; }
+function snapshot() { return { layers: doc.layers.map(l => ({ ...l, items: l.items.slice() })), active: activeLayerId, bg: doc.bg, artDirection: doc.artDirection ? {...doc.artDirection} : undefined }; }
+function restore(s) { doc.layers = s.layers.map(l => ({ ...l, items: l.items.slice() })); activeLayerId = s.active; doc.bg = s.bg; if(s.artDirection) doc.artDirection={...s.artDirection}; else delete doc.artDirection; }
 function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 120) undoStack.shift(); redoStack.length = 0; }
 function undo() { if (!undoStack.length) return toast('Nothing to undo'); redoStack.push(snapshot()); restore(undoStack.pop()); clearSelection(); changed(); toast('Undo'); }
 function redo() { if (!redoStack.length) return toast('Nothing to redo'); undoStack.push(snapshot()); restore(redoStack.pop()); clearSelection(); changed(); toast('Redo'); }
@@ -136,7 +136,7 @@ function addWithSymmetry(it, layer = activeLayer(), at = null) {
 // ---------- serialisation ----------
 function serializeItem(it) {
   const o = { t: it.t, op: it.op ?? 1 };
-  if (it.gid) o.g = it.gid; if (it.adOwner) o.adOwner = it.adOwner; if (it.adKey) o.adKey = it.adKey;
+  if (it.gid) o.g = it.gid; if (it.finMode) o.finMode = it.finMode; if (it.finScope) o.finScope = it.finScope; if (it.adOwner) o.adOwner = it.adOwner; if (it.adKey) o.adKey = it.adKey;
   if (it.tex) o.x = it.tex;
   if (it.t === 'stroke') { o.f = it.fill; o.P = encNums(it.pts, 3, 10); if (it.er) o.er = 1; }
   else if (it.t === 'path') { o.f = it.fill; o.s = it.stroke; o.w = r2(it.sw || 0); if (it.fr) o.fr = it.fr; o.S = it.sub.map(s => { const q = { P: encNums(s.p, 2, 10), c: s.c ? 1 : 0, s: s.s ? 1 : 0 }; if (s.k && s.k.length === s.p.length / 2) q.k = s.k; return q; }); }
@@ -145,7 +145,7 @@ function serializeItem(it) {
 }
 function deserializeItem(o) {
   const it = { id: uid(), t: o.t, op: o.op ?? 1 };
-  if (o.g) it.gid = o.g; if (o.adOwner) it.adOwner = o.adOwner; if (o.adKey) it.adKey = o.adKey;
+  if (o.g) it.gid = o.g; if (o.finMode) it.finMode = o.finMode; if (o.finScope) it.finScope = o.finScope; if (o.adOwner) it.adOwner = o.adOwner; if (o.adKey) it.adKey = o.adKey;
   if (o.x) it.tex = o.x;
   if (o.t === 'stroke') { it.fill = o.f; it.pts = Array.isArray(o.pts) ? o.pts.slice() : decNums(o.P, 3, 10); if (o.er) it.er = 1; }
   else if (o.t === 'path') { it.fill = o.f ?? null; it.stroke = o.s ?? null; it.sw = o.w || 0; if (o.fr) it.fr = o.fr; it.sub = (o.S || o.sub || []).map(s => { const q = { p: Array.isArray(s.p) ? s.p.slice() : decNums(s.P, 2, 10), c: !!s.c, s: !!s.s }; if (typeof s.k === 'string' && s.k.length === q.p.length / 2) q.k = s.k; return q; }); }
