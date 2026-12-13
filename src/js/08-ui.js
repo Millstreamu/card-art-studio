@@ -61,7 +61,9 @@ function buildOptions() {
     add(el('span', { class: 'hint', text: 'Hold still at the end of a stroke to snap it to a line or ellipse' }));
   } else if (currentTool === 'beta') {
     const s = settings.beta;
-    add(oSeg('Beta brush', BETA_BRUSHES, s.preset, v => { s.preset = v; saveSettings(); re(); }));
+    const pick=el('select',{'aria-label':'Beta brush'}); for(const [key,name] of BETA_BRUSHES){const o=el('option',{value:key,text:name});pick.append(o);}pick.value=s.preset;pick.onchange=()=>{s.preset=pick.value;saveSettings();re();};add(pick);
+    if(s.preset==='custom') add(betaAssetPicker());
+    add(oBtn('Insert saved asset','plus',()=>betaInsertAsset()),betaAssetPicker(),oBtn('Simplify reference','image',()=>betaReference()),oRange('Reference colours',3,12,1,s.colors||6,v=>String(v),v=>{s.colors=v;saveSettings();}));
     add(oRange('Detail density', 0, 1, .01, s.density, pct, v => { s.density = v; saveSettings(); }));
     add(oRange('Variation', 0, 1, .01, s.variation, pct, v => { s.variation = v; saveSettings(); }));
     add(oRange('Grain', 0, .6, .01, s.texture, pct, v => { s.texture = v; saveSettings(); }));
@@ -110,6 +112,8 @@ function buildOptions() {
     const s = settings.select;
     if (sel.size) {
       add(el('span', { class: 'hint', text: sel.size + ' selected' }));
+      add(oBtn('Save asset / brush','plus',betaSaveAsset));
+      const m=el('select',{'aria-label':'Material preset'});for(const key of Object.keys(BETA_MATERIALS))m.append(el('option',{value:key,text:key}));m.value=settings.beta.material||'steel';m.onchange=()=>{settings.beta.material=m.value;saveSettings();};add(m,oBtn('Apply material β','',betaMaterial),oBtn('Bevel β','',betaBevel),oBtn('Facet β','',()=>betaShapeOp('facet')),oBtn('Union β','',()=>betaShapeOp('union')),oBtn('Subtract β','',()=>betaShapeOp('subtract')),oBtn('Intersect β','',()=>betaShapeOp('intersect')),oBtn('Divide β','',()=>betaShapeOp('divide')));
       if (editTarget()) add(oBtn('Edit points', 'poly', () => { const t = editTarget(); if (t) enterPointEdit(t[0], t[1]); }));
       add(oBtn('Duplicate', 'dup', selActions.dup), oBtn('Repeat', 'repeat', selActions.again), oBtn('Flip', 'flipx', selActions.flipX), oBtn('Flip', 'flipy', selActions.flipY), oBtn('Apply paint', 'paint', selActions.paint), oBtn('Outline', 'outline', selActions.outline), oBtn('Front', 'front', selActions.front), oBtn('Back', 'back', selActions.back), oBtn('To active layer', 'layers', selActions.toLayer), oBtn('Delete', 'trash', selActions.del, 'danger'));
     } else add(el('span', { class: 'hint', text: 'Tap a shape to select it · double-tap to edit its points · drag on empty space to box-select' }));
@@ -423,3 +427,5 @@ function confirmDlg(title, text, okLabel, onOk) {
   const D = dialog(title, 'small'); D.body.append(el('p', { class: 'note', text }));
   D.foot.append(oBtn('Cancel', null, D.close), oBtn(okLabel, null, () => { D.close(); onOk(); }, 'primary danger'));
 }
+
+function betaAssetPicker(){const p=el('select',{'aria-label':'Saved vector asset'});p.append(el('option',{value:'',text:'Choose saved asset'}));for(const a of betaLibrary())p.append(el('option',{value:a.id,text:a.name}));p.value=settings.beta.asset||'';p.onchange=()=>{settings.beta.asset=p.value;saveSettings();buildOptions();};return p;}
