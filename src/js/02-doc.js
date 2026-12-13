@@ -136,7 +136,7 @@ function addWithSymmetry(it, layer = activeLayer(), at = null) {
 // ---------- serialisation ----------
 function serializeItem(it) {
   const o = { t: it.t, op: it.op ?? 1 };
-  if (it.gid) o.g = it.gid;
+  if (it.gid) o.g = it.gid; if (it.adOwner) o.adOwner = it.adOwner; if (it.adKey) o.adKey = it.adKey;
   if (it.tex) o.x = it.tex;
   if (it.t === 'stroke') { o.f = it.fill; o.P = encNums(it.pts, 3, 10); if (it.er) o.er = 1; }
   else if (it.t === 'path') { o.f = it.fill; o.s = it.stroke; o.w = r2(it.sw || 0); if (it.fr) o.fr = it.fr; o.S = it.sub.map(s => { const q = { P: encNums(s.p, 2, 10), c: s.c ? 1 : 0, s: s.s ? 1 : 0 }; if (s.k && s.k.length === s.p.length / 2) q.k = s.k; return q; }); }
@@ -145,7 +145,7 @@ function serializeItem(it) {
 }
 function deserializeItem(o) {
   const it = { id: uid(), t: o.t, op: o.op ?? 1 };
-  if (o.g) it.gid = o.g;
+  if (o.g) it.gid = o.g; if (o.adOwner) it.adOwner = o.adOwner; if (o.adKey) it.adKey = o.adKey;
   if (o.x) it.tex = o.x;
   if (o.t === 'stroke') { it.fill = o.f; it.pts = Array.isArray(o.pts) ? o.pts.slice() : decNums(o.P, 3, 10); if (o.er) it.er = 1; }
   else if (o.t === 'path') { it.fill = o.f ?? null; it.stroke = o.s ?? null; it.sw = o.w || 0; if (o.fr) it.fr = o.fr; it.sub = (o.S || o.sub || []).map(s => { const q = { p: Array.isArray(s.p) ? s.p.slice() : decNums(s.P, 2, 10), c: !!s.c, s: !!s.s }; if (typeof s.k === 'string' && s.k.length === q.p.length / 2) q.k = s.k; return q; }); }
@@ -155,7 +155,7 @@ function deserializeItem(o) {
 function serializeDoc(d = doc) {
   return {
     v: 1, id: d.id, name: d.name, w: d.w, h: d.h, bg: d.bg, guide: d.guide, guideShade: d.guideShade, sym: d.sym, grid: d.grid,
-    created: d.created, updated: d.updated,
+    created: d.created, updated: d.updated, ...(d.artDirection ? {artDirection:d.artDirection} : {}),
     layers: d.layers.map(l => { const o = { id: l.id, name: l.name, visible: l.visible, locked: l.locked, opacity: l.opacity, clip: l.clip, ref: l.ref, items: l.items.map(serializeItem) }; if (l.join) o.join = true; if (hasFx(l)) o.fx = l.fx; return o; }),
   };
 }
@@ -163,7 +163,7 @@ function deserializeDoc(o) {
   const d = {
     id: o.id || uid(), name: o.name || 'Untitled', w: o.w, h: o.h, bg: o.bg === undefined ? '#ffffff' : o.bg, guide: o.guide || 'none', guideShade: o.guideShade ?? 0.55,
     sym: Object.assign({ mode: 'off', n: 6, cx: o.w / 2, cy: o.h / 2 }, o.sym || {}), grid: Object.assign({ show: false, size: 32, snap: false, type: 'square', points: false }, o.grid || {}),
-    created: o.created || Date.now(), updated: o.updated || Date.now(),
+    created: o.created || Date.now(), updated: o.updated || Date.now(), ...(o.artDirection && typeof o.artDirection==='object' ? {artDirection:o.artDirection} : {}),
     layers: (o.layers || []).map(l => ({ id: l.id || uid(), name: l.name || 'Layer', visible: l.visible !== false, locked: !!l.locked, opacity: l.opacity ?? 1, clip: !!l.clip, join: !!l.join, ref: !!l.ref, fx: l.fx && typeof l.fx === 'object' ? l.fx : null, items: (l.items || []).map(deserializeItem) })),
   };
   if (!d.layers.length) d.layers.push(newLayer('Layer 1'));
