@@ -59,6 +59,17 @@ function buildOptions() {
     add(oRange('Taper in', 0, 1, 0.01, s.taperS, pct, (v) => { s.taperS = v; }));
     add(oRange('Taper out', 0, 1, 0.01, s.taperE, pct, (v) => { s.taperE = v; }));
     add(el('span', { class: 'hint', text: 'Hold still at the end of a stroke to snap it to a line or ellipse' }));
+  } else if (currentTool === 'art') {
+    const s=settings.art;
+    add(oSeg('Artistic paint β',ART_PRESETS,s.preset,v=>{s.preset=v;saveSettings();re();}));
+    add(oBtn('Import illustrated tip','image',artImportTip));
+    if(s.preset==='image')add(el('span',{class:'hint',text:artTipName||'Choose a transparent PNG to paint with its original colours'}));
+    add(oRange('Pigment flow',.05,1,.01,s.flow,pct,v=>{s.flow=v;}));
+    add(oRange('Grain',0,1,.01,s.grain,pct,v=>{s.grain=v;}));
+    add(oRange('Spacing',.03,.9,.01,s.spacing,pct,v=>{s.spacing=v;}));
+    add(oRange('Pressure',0,1,.01,s.pressure,pct,v=>{s.pressure=v;}));
+    add(oRange('Rotation variation',0,1,.01,s.rotation,pct,v=>{s.rotation=v;}));
+    add(el('span',{class:'hint',text:'Raster pigment on existing layers. Size and opacity use left sliders. Use a clipped layer for shading inside a silhouette.'}));
   } else if (currentTool === 'beta') {
     const s = settings.beta;
     const pick=el('select',{'aria-label':'Beta brush'}); for(const [key,name] of BETA_BRUSHES){const o=el('option',{value:key,text:name});pick.append(o);}pick.value=s.preset;pick.onchange=()=>{s.preset=pick.value;saveSettings();re();};add(pick);
@@ -111,7 +122,7 @@ function buildOptions() {
     const s = settings.select;
     if (sel.size) {
       add(el('span', { class: 'hint', text: sel.size + ' selected' }));
-      add(oBtn('Save asset / brush','plus',betaSaveAsset));
+      add(oBtn('Save asset / brush','plus',betaSaveAsset),oBtn('Paint treatment β','paint',artShapeFill));
       const m=el('select',{'aria-label':'Material preset'});for(const key of Object.keys(BETA_MATERIALS))m.append(el('option',{value:key,text:key}));m.value=settings.beta.material||'steel';m.onchange=()=>{settings.beta.material=m.value;saveSettings();};add(m,oBtn('Apply material β','',betaMaterial),oBtn('Bevel β','',betaBevel),oBtn('Facet β','',()=>betaShapeOp('facet')),oBtn('Union β','',()=>betaShapeOp('union')),oBtn('Subtract β','',()=>betaShapeOp('subtract')),oBtn('Intersect β','',()=>betaShapeOp('intersect')),oBtn('Divide β','',()=>betaShapeOp('divide')));
       if (editTarget()) add(oBtn('Edit points', 'poly', () => { const t = editTarget(); if (t) enterPointEdit(t[0], t[1]); }));
       add(oBtn('Duplicate', 'dup', selActions.dup), oBtn('Repeat', 'repeat', selActions.again), oBtn('Flip', 'flipx', selActions.flipX), oBtn('Flip', 'flipy', selActions.flipY), oBtn('Apply paint', 'paint', selActions.paint), oBtn('Outline', 'outline', selActions.outline), oBtn('Front', 'front', selActions.front), oBtn('Back', 'back', selActions.back), oBtn('To active layer', 'layers', selActions.toLayer), oBtn('Delete', 'trash', selActions.del, 'danger'));
